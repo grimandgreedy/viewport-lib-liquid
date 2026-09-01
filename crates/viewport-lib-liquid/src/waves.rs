@@ -69,3 +69,43 @@ impl WaveSet {
         self.surface_at(point.truncate(), t).height - point.z
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wave(amplitude: f32) -> Wave {
+        Wave {
+            direction: Vec2::new(1.0, 0.3),
+            wavelength: 4.0,
+            amplitude,
+            speed: 1.5,
+        }
+    }
+
+    #[test]
+    fn still_surface_is_flat_at_its_level() {
+        let s = WaveSet::new(2.0).surface_at(Vec2::new(3.0, -1.0), 7.0);
+        assert_eq!(s.height, 2.0);
+        assert_eq!(s.normal, Vec3::Z);
+    }
+
+    #[test]
+    fn height_stays_within_the_summed_amplitudes() {
+        let set = WaveSet::new(0.0).with_wave(wave(0.3)).with_wave(wave(0.2));
+        for i in 0..200 {
+            let p = Vec2::new(i as f32 * 0.37, i as f32 * -0.11);
+            let s = set.surface_at(p, i as f32 * 0.05);
+            assert!(s.height.abs() <= 0.5 + 1e-5);
+            assert!((s.normal.length() - 1.0).abs() < 1e-5);
+            assert!(s.normal.z > 0.0);
+        }
+    }
+
+    #[test]
+    fn depth_is_positive_below_and_negative_above() {
+        let set = WaveSet::new(1.0).with_wave(wave(0.1));
+        assert!(set.depth_at(Vec3::new(0.0, 0.0, 0.0), 0.0) > 0.0);
+        assert!(set.depth_at(Vec3::new(0.0, 0.0, 2.0), 0.0) < 0.0);
+    }
+}
