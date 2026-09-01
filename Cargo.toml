@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+# Shared metadata every member inherits with `foo.workspace = true`, so a version
+# bump or a licence change happens in one place.
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+
+# Dependencies used by more than one member belong here, so the members cannot
+# drift onto different versions of the same crate.
+[workspace.dependencies]
+# The data types a liquid item carries, without the renderer.
+viewport-lib-types = { path = "../../viewport-lib/crates/viewport-lib-types" }
+# Pinned to the version viewport-lib pins, so glam types pass between them.
+glam = { version = "=0.30.10", features = ["bytemuck"] }

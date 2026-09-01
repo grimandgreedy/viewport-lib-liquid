@@ -1,0 +1,13 @@
+[package]
+name = "viewport-lib-liquid"
+description = "Bodies of liquid for viewport-lib: surfaces, their look, ripples, and depth and buoyancy queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Reaches viewport-lib and its extensions by path.
+publish = false
+
+[dependencies]
+viewport-lib-types.workspace = true
+glam.workspace = true
