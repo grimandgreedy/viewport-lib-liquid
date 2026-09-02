@@ -140,3 +140,14 @@ pub(crate) struct ItemSlot {
     pub buffer: gpu::Buffer,
     pub bind_group: gpu::BindGroup,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waves::MAX_WAVES;
+
+    #[test]
+    fn shader_wave_limit_matches_the_cpu() {
+        assert!(SURFACE_WGSL.contains(&format!("const LIQUID_MAX_WAVES: u32 = {MAX_WAVES}u;")));
+    }
+}

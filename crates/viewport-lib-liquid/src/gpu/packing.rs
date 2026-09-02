@@ -5,9 +5,7 @@ use glam::DVec3;
 
 use crate::item::LiquidItem;
 use crate::surface::LiquidSurface;
-
-/// How many waves the shader's uniform holds.
-pub(crate) const MAX_WAVES: usize = 8;
+use crate::waves::MAX_WAVES;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -49,11 +47,8 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         item.time,
     ];
     let mut count = 0;
-    let waves = item.waves.waves.iter().filter(|w| w.wavelength > 0.0);
-    for (slot, w) in u.waves.iter_mut().zip(waves) {
-        let dir = w.direction.normalize_or_zero();
-        let k = std::f32::consts::TAU / w.wavelength;
-        slot.dir_k_amp = [dir.x, dir.y, k, w.amplitude];
+    for (slot, w) in u.waves.iter_mut().zip(item.waves.active()) {
+        slot.dir_k_amp = [w.direction.x, w.direction.y, w.wavenumber, w.amplitude];
         slot.speed = [w.speed, 0.0, 0.0, 0.0];
         count += 1;
     }
@@ -67,7 +62,7 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::waves::WaveSet;
+    use crate::waves::{Wave, WaveSet};
     use glam::{DVec2, Vec2};
 
     fn item(waves: WaveSet) -> LiquidItem {
@@ -89,5 +84,28 @@ mod tests {
         assert_eq!(u.centre_rel, [10.0, 5.0, -1.5, 2.5]);
         assert_eq!(&u.centre_abs[..2], &[1000.0, -20.0]);
         assert_eq!(&u.half_extent[..2], &[5.0, 3.0]);
+    }
+
+    #[test]
+    fn waves_are_packed_as_the_cpu_sum_uses_them() {
+        let waves = WaveSet::new(0.0)
+            .with_wave(Wave {
+                direction: Vec2::new(3.0, 4.0),
+                wavelength: std::f32::consts::TAU,
+                amplitude: 0.2,
+                speed: 1.5,
+            })
+            .with_wave(Wave {
+                direction: Vec2::X,
+                wavelength: 0.0,
+                amplitude: 1.0,
+                speed: 1.0,
+            });
+        let u = pack(&item(waves), DVec3::ZERO);
+        // The zero-wavelength wave is dropped, as the CPU sum drops it.
+        assert_eq!(u.centre_abs[2], 1.0);
+        assert_eq!(u.waves[0].dir_k_amp, [0.6, 0.8, 1.0, 0.2]);
+        assert_eq!(u.waves[0].speed[0], 1.5);
+        assert_eq!(u.waves[1], GpuWave::default());
     }
 }

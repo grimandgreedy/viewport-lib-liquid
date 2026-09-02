@@ -28,7 +28,7 @@ mod gpu;
 pub use item::LiquidItem;
 pub use look::LiquidLook;
 pub use surface::{LiquidSurface, Patch};
-pub use waves::{SurfaceSample, Wave, WaveSet};
+pub use waves::{MAX_WAVES, SurfaceSample, Wave, WaveSet};
 
 #[cfg(feature = "gpu")]
 pub use gpu::{Liquid, LiquidHandle, LiquidPlugin};
