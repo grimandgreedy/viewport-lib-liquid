@@ -1,13 +1,37 @@
 //! Bodies of liquid for `viewport-lib`.
 //!
 //! A body is a volume of liquid with a surface on top: water in a lake or a
-//! pool. The surface is what gets drawn; the volume is what physics and
-//! gameplay ask about ("is this point under the surface, and how deep?").
+//! pool. The surface is what gets drawn; the volume is what
+//! physics and gameplay ask about ("is this point under the surface, and how
+//! deep?").
 //!
 //! The crate answers those questions on the CPU from the same wave description
 //! the surface is drawn with, so a floating body sits on the water that is on
 //! screen. The world is Z-up: heights are along `+Z`.
+//!
+//! Drawing needs the `gpu` feature (on by default): install [`Liquid`] on the
+//! renderer, then submit a [`LiquidItem`] per body each frame with
+//! `frame.scene.items_mut::<LiquidItem>()`. Without `gpu` the crate holds only
+//! the data types and the CPU queries.
+//!
+//! A body's surface is a [`Patch`]: a still lake or pool, moved by its waves.
+//! How it looks is its [`LiquidLook`].
 
+mod item;
+mod look;
+mod surface;
 pub mod waves;
 
+#[cfg(feature = "gpu")]
+mod gpu;
+
+pub use item::LiquidItem;
+pub use look::LiquidLook;
+pub use surface::{LiquidSurface, Patch};
 pub use waves::{SurfaceSample, Wave, WaveSet};
+
+#[cfg(feature = "gpu")]
+pub use gpu::{Liquid, LiquidHandle, LiquidPlugin};
+
+/// The name liquid items are submitted and registered under.
+pub const TYPE_NAME: &str = "liquid.body";

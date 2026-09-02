@@ -17,3 +17,6 @@ license = "GPL-3.0-only"
 viewport-lib-types = { path = "../../viewport-lib/crates/viewport-lib-types" }
 # Pinned to the version viewport-lib pins, so glam types pass between them.
 glam = { version = "=0.30.10", features = ["bytemuck"] }
+# The renderer and its runners. Members choose the wgpu leg through their own
+# features, so viewport-lib's default leg is off here.
+viewport-lib = { path = "../../viewport-lib/crates/viewport-lib", default-features = false }

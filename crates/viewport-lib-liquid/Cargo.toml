@@ -11,3 +11,16 @@ publish = false
 [dependencies]
 viewport-lib-types.workspace = true
 glam.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+viewport-lib = { workspace = true, optional = true }
+wgpu = { version = "27.0", optional = true }
+# Half floats for the ripple texture.
+half = { version = "2", optional = true }
+
+[features]
+default = ["gpu", "wgpu27"]
+# The liquid item type, its pipelines and shaders. Off, the crate holds only the
+# data types and the CPU queries, built against viewport-lib-types alone.
+gpu = ["dep:viewport-lib", "dep:half"]
+# The wgpu version, matching viewport-lib's leg. Enable it with `gpu`.
+wgpu27 = ["dep:wgpu", "viewport-lib?/wgpu27"]

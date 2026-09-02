@@ -1,0 +1,11 @@
+//! Drawing liquid on the GPU: the item type, its pipeline and shaders, and the
+//! one-call installer.
+
+mod grid;
+mod install;
+mod packing;
+mod pipeline;
+mod plugin;
+
+pub use install::{Liquid, LiquidHandle};
+pub use plugin::LiquidPlugin;

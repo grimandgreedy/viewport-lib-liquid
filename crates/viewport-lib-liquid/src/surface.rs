@@ -1,0 +1,52 @@
+//! Where a body's surface comes from.
+
+use glam::{DVec2, Vec2};
+
+/// The shape a liquid's surface is drawn over. The waves move it; this says
+/// where it is and how finely it is tessellated.
+#[derive(Clone, Debug)]
+pub enum LiquidSurface {
+    /// A flat rectangle at the waves' rest level, displaced by the waves.
+    Patch(Patch),
+}
+
+impl From<Patch> for LiquidSurface {
+    fn from(patch: Patch) -> Self {
+        LiquidSurface::Patch(patch)
+    }
+}
+
+/// A rectangle in the XY plane, centred on `centre`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patch {
+    /// Centre in world XY. Double precision so a patch far from the world
+    /// origin is placed exactly; the renderer draws it relative to its origin.
+    pub centre: DVec2,
+    /// Half the size along X and Y.
+    pub half_extent: Vec2,
+    /// Grid cells along each side. More cells follow shorter waves.
+    pub cells: u32,
+}
+
+impl Patch {
+    pub const DEFAULT_CELLS: u32 = 192;
+
+    pub fn new(centre: DVec2, half_extent: Vec2) -> Self {
+        Self {
+            centre,
+            half_extent,
+            cells: Self::DEFAULT_CELLS,
+        }
+    }
+
+    pub fn with_cells(mut self, cells: u32) -> Self {
+        self.cells = cells.max(1);
+        self
+    }
+
+    /// Whether world `xy` is over the patch.
+    pub fn contains(&self, xy: DVec2) -> bool {
+        let d = (xy - self.centre).abs();
+        d.x <= self.half_extent.x as f64 && d.y <= self.half_extent.y as f64
+    }
+}
