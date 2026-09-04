@@ -18,6 +18,9 @@ It does not simulate fluids: solvers belong in a physics engine, and their outpu
 ```bash
 cargo build --release
 cargo test --release
+cargo run --release -p liquid-showcase
 ```
+
+`cargo run --release -p liquid-showcase -- --dump lake` saves the Lake mode's frames as PNG files instead of opening a window; `--help` lists the options and the modes.
 
 The workspace reaches viewport-lib by path, from `../../viewport-lib`.
