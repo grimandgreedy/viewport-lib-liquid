@@ -24,7 +24,7 @@ pub(crate) struct LiquidUniform {
     pub centre_abs: [f32; 4],
     /// Scale on vertex XY (a patch's half size).
     pub half_extent: [f32; 4],
-    /// Roughness, refraction, foam depth.
+    /// Roughness, refraction, shore softness, foam depth.
     pub params: [f32; 4],
     /// Absorption.
     pub absorption: [f32; 4],
@@ -57,7 +57,12 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     }
     u.centre_abs = [place.x as f32, place.y as f32, count as f32, 0.0];
     u.half_extent = [scale.x, scale.y, 0.0, 0.0];
-    u.params = [look.roughness, look.refraction, look.foam_depth, 0.0];
+    u.params = [
+        look.roughness,
+        look.refraction,
+        look.shore_softness,
+        look.foam_depth,
+    ];
     let a = look.absorption;
     u.absorption = [a[0], a[1], a[2], 0.0];
     let f = look.foam_colour;
@@ -99,7 +104,12 @@ mod tests {
         let u = pack(&item(WaveSet::new(0.0)).with_look(look), DVec3::ZERO);
         assert_eq!(
             u.params,
-            [look.roughness, look.refraction, look.foam_depth, 0.0]
+            [
+                look.roughness,
+                look.refraction,
+                look.shore_softness,
+                look.foam_depth
+            ]
         );
         assert_eq!(&u.absorption[..3], &look.absorption);
         assert_eq!(&u.foam[..3], &look.foam_colour);

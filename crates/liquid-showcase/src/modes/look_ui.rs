@@ -37,6 +37,7 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
     });
     ui.add(egui::Slider::new(&mut look.roughness, 0.02..=1.0).text("roughness"));
     ui.add(egui::Slider::new(&mut look.refraction, 0.0..=3.0).text("refraction"));
+    ui.add(egui::Slider::new(&mut look.shore_softness, 0.0..=1.0).text("shore softness"));
     ui.separator();
 
     ui.label("Shore foam");

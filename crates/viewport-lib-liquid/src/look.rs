@@ -13,6 +13,9 @@ pub struct LiquidLook {
     pub roughness: f32,
     /// How strongly the surface bends the view of the scene behind it.
     pub refraction: f32,
+    /// Depth over which the surface fades in where it meets the shore, in
+    /// world units, so there is no hard line at the bank.
+    pub shore_softness: f32,
     /// Colour of the foam along the shore, linear RGB.
     pub foam_colour: [f32; 3],
     /// Depth below which foam forms along the shore, in world units. Zero for
@@ -26,6 +29,7 @@ impl LiquidLook {
         absorption: [0.45, 0.11, 0.075],
         roughness: 0.06,
         refraction: 0.6,
+        shore_softness: 0.12,
         foam_colour: [0.75, 0.78, 0.78],
         foam_depth: 0.25,
     };

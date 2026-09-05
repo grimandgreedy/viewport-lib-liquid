@@ -11,7 +11,7 @@ struct Liquid {
     centre_abs: vec4<f32>,
     // Scale on vertex XY (a patch's half size).
     half_extent: vec4<f32>,
-    // Roughness, refraction, foam depth.
+    // Roughness, refraction, shore softness, foam depth.
     params: vec4<f32>,
     // Absorption per world unit.
     absorption: vec4<f32>,

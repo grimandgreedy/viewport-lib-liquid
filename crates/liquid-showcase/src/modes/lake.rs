@@ -51,7 +51,7 @@ impl Lake {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Lake");
-        ui.label("The basin filled with a liquid item: waves drawn on the GPU, the sky reflected, the floor seen through the water and fading with depth, foam at the shore.");
+        ui.label("The basin filled with a liquid item: waves drawn on the GPU, the sky reflected, the floor seen through the water and fading with depth, foam and a soft edge at the shore.");
         ui.separator();
 
         if ui.button("Reset look").clicked() {

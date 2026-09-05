@@ -1,5 +1,5 @@
 // Shading the surface: what is seen through it, what it reflects, and the
-// foam where it meets the shore.
+// foam and soft edge where it meets the shore.
 
 // Noise for the foam's pattern, hashed from integer cell coordinates so the
 // pattern is the same on every device.
@@ -106,7 +106,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let roughness = liquid.params.x;
 
     let refraction = liquid.params.y;
-    let foam_depth = liquid.params.z;
+    let shore_softness = liquid.params.z;
+    let foam_depth = liquid.params.w;
 
     // How deep the liquid is under this pixel, straight down to what is
     // behind.
@@ -160,5 +161,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let foam_lit = liquid_matte(in.world_rel, n, v, liquid.foam.rgb, 1.0);
         colour = mix(colour, foam_lit, foam);
     }
+
+    // Fade in from the shore, so the surface meets the bank without a line.
+    let edge = smoothstep(0.0, max(shore_softness, 1.0e-4), depth);
+    colour = mix(scene_colour_at(pixel), colour, edge);
     return vec4<f32>(colour, 1.0);
 }
