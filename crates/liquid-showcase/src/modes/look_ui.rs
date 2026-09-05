@@ -16,15 +16,33 @@ pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result
     let set = |field: &mut f32| number(key, value).map(|v| *field = v);
     Some(match key {
         "roughness" => set(&mut look.roughness),
+        "refraction" => set(&mut look.refraction),
+        "foam" => set(&mut look.foam_depth),
         _ => return None,
     })
 }
 
 pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
-    ui.label("Look");
+    ui.label("Optics");
     ui.horizontal(|ui| {
-        ui.label("body colour");
-        ui.color_edit_button_rgb(&mut look.body_colour);
+        ui.label("absorption per metre");
+        for (c, label) in look.absorption.iter_mut().zip(["r", "g", "b"]) {
+            ui.add(
+                egui::DragValue::new(c)
+                    .speed(0.02)
+                    .range(0.0..=50.0)
+                    .prefix(label),
+            );
+        }
     });
     ui.add(egui::Slider::new(&mut look.roughness, 0.02..=1.0).text("roughness"));
+    ui.add(egui::Slider::new(&mut look.refraction, 0.0..=3.0).text("refraction"));
+    ui.separator();
+
+    ui.label("Shore foam");
+    ui.horizontal(|ui| {
+        ui.label("colour");
+        ui.color_edit_button_rgb(&mut look.foam_colour);
+    });
+    ui.add(egui::Slider::new(&mut look.foam_depth, 0.0..=1.0).text("depth"));
 }

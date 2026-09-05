@@ -1,13 +1,15 @@
 //! The surface shader and the pipeline that draws it.
 //!
-//! The surface draws in its own pass after the opaque scene, onto the scene
-//! colour with the scene depth attached, so the pipeline targets exactly those
-//! two attachments rather than the scene pass's pair.
+//! The colour pipeline shades the surface onto the scene colour, reading a
+//! copy of the scene and the scene depth to see through the liquid; it tests
+//! depth against a buffer of the liquid's own, because the scene depth it
+//! reads cannot also be its attachment.
 
 use viewport_lib::gpu;
 use viewport_lib::plugin_api::{PluginResources, builders, depth, shared_wgsl};
 
 use super::packing::LiquidUniform;
+use super::targets::LIQUID_DEPTH_FORMAT;
 
 // The shared sections this shader composes are pinned to the catalogue version
 // it was written against, so a change in their signatures stops the build here.
@@ -15,25 +17,33 @@ const _: () = assert!(shared_wgsl::WGSL_VERSION == 12);
 
 const WAVES_WGSL: &str = include_str!("shaders/waves.wgsl");
 const SURFACE_WGSL: &str = include_str!("shaders/surface.wgsl");
+const SCENE_WGSL: &str = include_str!("shaders/scene.wgsl");
 const SHADE_WGSL: &str = include_str!("shaders/shade.wgsl");
 
-/// The surface shader: the shared group-0 bindings and lighting helpers, then
-/// the liquid's own sections.
+/// The surface shader: the shared group-0 bindings, depth and lighting
+/// helpers, then the liquid's own sections.
 pub(crate) fn shader_source() -> String {
     [
         shared_wgsl::SHARED_BINDINGS_WGSL,
+        shared_wgsl::SHARED_DEPTH_WGSL,
+        shared_wgsl::SHARED_DEPTH_TEXEL_WGSL,
         shared_wgsl::SHARED_PBR_WGSL,
         WAVES_WGSL,
         SURFACE_WGSL,
+        SCENE_WGSL,
         SHADE_WGSL,
     ]
     .join("\n")
 }
 
 pub(crate) struct LiquidGpu {
-    pub pipeline: gpu::RenderPipeline,
+    pub colour: gpu::RenderPipeline,
     /// Group 1: one item's `LiquidUniform`.
     item_layout: gpu::BindGroupLayout,
+    /// Group 2: the scene colour copy and the scene depth.
+    scene_layout: gpu::BindGroupLayout,
+    colour_sampler: gpu::Sampler,
+    depth_sampler: gpu::Sampler,
 }
 
 fn vertex_layout() -> gpu::VertexBufferLayout<'static> {
@@ -59,6 +69,7 @@ fn two_sided() -> gpu::PrimitiveState {
 
 impl LiquidGpu {
     pub fn new(device: &gpu::Device, resources: &dyn PluginResources) -> Self {
+        let fragment = gpu::ShaderStages::FRAGMENT;
         let item_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("liquid_item_layout"),
             entries: &[builders::uniform_entry(
@@ -66,20 +77,29 @@ impl LiquidGpu {
                 gpu::ShaderStages::VERTEX_FRAGMENT,
             )],
         });
+        let scene_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
+            label: Some("liquid_scene_layout"),
+            entries: &[
+                builders::texture_entry(0, fragment),
+                builders::sampler_entry(1, fragment),
+                builders::depth_texel_entry(2, fragment),
+                builders::nearest_sampler_entry(3, fragment),
+            ],
+        });
         let shader = resources.lazy_module(device, "liquid_shader", &shader_source());
         let target = resources.opaque_target_desc();
         let vertex = [vertex_layout()];
 
-        let layout = builders::pipeline_layout(
+        let colour_layout = builders::pipeline_layout(
             device,
-            "liquid_pipeline_layout",
-            &[resources.group0_layout(), &item_layout],
+            "liquid_colour_layout",
+            &[resources.group0_layout(), &item_layout, &scene_layout],
         );
-        let pipeline = builders::render_pipeline(
+        let colour = builders::render_pipeline(
             device,
             builders::RenderPipelineDesc {
-                label: "liquid_pipeline",
-                layout: &layout,
+                label: "liquid_colour",
+                layout: &colour_layout,
                 vertex_module: shader.get(),
                 vertex_entry: "vs_main",
                 vertex_buffers: &vertex,
@@ -94,24 +114,22 @@ impl LiquidGpu {
                     compilation_options: Default::default(),
                 }),
                 primitive: two_sided(),
-                // The surface writes depth, so what draws after it is hidden
-                // below it.
                 depth_stencil: Some(builders::depth_stencil(
-                    target.depth_format,
+                    LIQUID_DEPTH_FORMAT,
                     true,
                     depth::DEPTH_COMPARE,
                 )),
-                multisample: gpu::MultisampleState {
-                    count: target.sample_count,
-                    ..Default::default()
-                },
+                multisample: gpu::MultisampleState::default(),
                 cache: None,
             },
         );
 
         Self {
-            pipeline,
+            colour,
             item_layout,
+            scene_layout,
+            colour_sampler: builders::clamp_linear_sampler(device, "liquid_scene_colour_sampler"),
+            depth_sampler: builders::clamp_nearest_sampler(device, "liquid_scene_depth_sampler"),
         }
     }
 
@@ -132,6 +150,38 @@ impl LiquidGpu {
             }],
         });
         ItemSlot { buffer, bind_group }
+    }
+
+    /// Group 2 for one draw: the scene colour copy and the scene depth. Built
+    /// per draw because the renderer can reallocate its depth target.
+    pub fn scene_bind_group(
+        &self,
+        device: &gpu::Device,
+        colour_copy: &gpu::TextureView,
+        scene_depth: &gpu::TextureView,
+    ) -> gpu::BindGroup {
+        device.create_bind_group(&gpu::BindGroupDescriptor {
+            label: Some("liquid_scene_bind_group"),
+            layout: &self.scene_layout,
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 0,
+                    resource: gpu::BindingResource::TextureView(colour_copy),
+                },
+                gpu::BindGroupEntry {
+                    binding: 1,
+                    resource: gpu::BindingResource::Sampler(&self.colour_sampler),
+                },
+                gpu::BindGroupEntry {
+                    binding: 2,
+                    resource: gpu::BindingResource::TextureView(scene_depth),
+                },
+                gpu::BindGroupEntry {
+                    binding: 3,
+                    resource: gpu::BindingResource::Sampler(&self.depth_sampler),
+                },
+            ],
+        })
     }
 }
 

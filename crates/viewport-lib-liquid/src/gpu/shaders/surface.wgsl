@@ -1,5 +1,5 @@
 // The surface's geometry: the item's uniform, the wave sum over it, and the
-// vertex stage.
+// vertex stage both passes share.
 
 const LIQUID_MAX_WAVES: u32 = 8u;
 
@@ -11,8 +11,12 @@ struct Liquid {
     centre_abs: vec4<f32>,
     // Scale on vertex XY (a patch's half size).
     half_extent: vec4<f32>,
-    // Body colour (rgb) and roughness (a).
-    body: vec4<f32>,
+    // Roughness, refraction, foam depth.
+    params: vec4<f32>,
+    // Absorption per world unit.
+    absorption: vec4<f32>,
+    // Foam colour.
+    foam: vec4<f32>,
     waves: array<LiquidWave, LIQUID_MAX_WAVES>,
 };
 

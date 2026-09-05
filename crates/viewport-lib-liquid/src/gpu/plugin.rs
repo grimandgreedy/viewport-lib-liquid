@@ -2,15 +2,17 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use viewport_lib::Severity;
 use viewport_lib::gpu;
 use viewport_lib::plugin_api::{
     EncoderScope, EncoderScopeContext, ItemCollections, ItemFrameContext, ItemTypePlugin,
-    PluginItem, PluginResources,
+    PluginItem, PluginResources, depth,
 };
 
 use super::grid::{GeometryCache, GeometryKey};
 use super::packing::pack;
 use super::pipeline::{ItemSlot, LiquidGpu};
+use super::targets::TargetCache;
 use crate::TYPE_NAME;
 use crate::item::LiquidItem;
 use crate::surface::LiquidSurface;
@@ -33,12 +35,17 @@ struct Draw {
 /// [`ViewportRenderer::with_item_type_plugin`](viewport_lib::ViewportRenderer::with_item_type_plugin),
 /// or install it with [`Liquid`](crate::Liquid).
 ///
-/// Surfaces draw after the opaque scene and before anything see-through, and
-/// write depth, so see-through effects sort against them.
+/// Surfaces draw after the opaque scene and before anything see-through: the
+/// scene is copied, and the surface shaded over it looking through the copy.
+/// Surfaces draw on the HDR path only.
 #[derive(Default)]
 pub struct LiquidPlugin {
     gpu: Option<LiquidGpu>,
+    /// The scene pass's sample count. The surface reads a single-sampled copy
+    /// of the scene, so it draws only on a single-sampled scene.
+    sample_count: u32,
     geometry: GeometryCache,
+    targets: TargetCache,
     /// Uniform slots, one per drawn item, kept across frames.
     slots: Vec<ItemSlot>,
     draws: Vec<Draw>,
@@ -46,14 +53,32 @@ pub struct LiquidPlugin {
 }
 
 impl LiquidPlugin {
-    fn encode_surfaces(
+    fn encode_colour(
         &self,
         gpu: &LiquidGpu,
         encoder: &mut gpu::CommandEncoder,
         ctx: &EncoderScopeContext<'_>,
     ) {
+        let targets = self.targets.get(
+            ctx.device,
+            ctx.viewport_index,
+            ctx.scene_size,
+            ctx.target_format,
+        );
+        let [width, height] = ctx.scene_size;
+        encoder.copy_texture_to_texture(
+            ctx.scene_colour_texture.as_image_copy(),
+            targets.colour_copy.as_image_copy(),
+            gpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let scene =
+            gpu.scene_bind_group(ctx.device, &targets.colour_copy_view, ctx.scene_depth_only);
         let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
-            label: Some("liquid_surface_pass"),
+            label: Some("liquid_colour_pass"),
             color_attachments: &[Some(gpu::RenderPassColorAttachment {
                 view: ctx.scene_colour,
                 resolve_target: None,
@@ -64,18 +89,19 @@ impl LiquidPlugin {
                 depth_slice: None,
             })],
             depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
-                view: ctx.scene_depth,
+                view: &targets.depth_view,
                 depth_ops: Some(gpu::Operations {
-                    load: gpu::LoadOp::Load,
-                    store: gpu::StoreOp::Store,
+                    load: gpu::LoadOp::Clear(depth::DEPTH_CLEAR),
+                    store: gpu::StoreOp::Discard,
                 }),
                 stencil_ops: None,
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&gpu.pipeline);
+        pass.set_pipeline(&gpu.colour);
         pass.set_bind_group(0, ctx.camera_bind_group, &[]);
+        pass.set_bind_group(2, &scene, &[]);
         self.draw_all(&mut pass);
     }
 
@@ -99,6 +125,7 @@ impl ItemTypePlugin for LiquidPlugin {
     }
 
     fn init_gpu(&mut self, device: &gpu::Device, resources: &dyn PluginResources) {
+        self.sample_count = resources.opaque_target_desc().sample_count;
         self.gpu = Some(LiquidGpu::new(device, resources));
     }
 
@@ -114,6 +141,13 @@ impl ItemTypePlugin for LiquidPlugin {
         let Some(gpu) = &self.gpu else {
             return Vec::new();
         };
+        if self.sample_count != 1 {
+            let count = self.sample_count;
+            ctx.report_notice(Severity::Warning, "liquid.multisampled", || {
+                format!("liquid surfaces are not drawn on a {count}x multisampled scene")
+            });
+            return Vec::new();
+        }
         let origin = ctx.world_origin();
         self.geometry.begin_frame();
         for item in items.of::<LiquidItem>() {
@@ -155,7 +189,7 @@ impl ItemTypePlugin for LiquidPlugin {
             return;
         }
         let Some(gpu) = &self.gpu else { return };
-        self.encode_surfaces(gpu, encoder, ctx);
+        self.encode_colour(gpu, encoder, ctx);
     }
 
     fn draw_calls(&self) -> u32 {
@@ -164,6 +198,6 @@ impl ItemTypePlugin for LiquidPlugin {
 
     fn resident_bytes(&self) -> u64 {
         let slots = self.slots.iter().map(|s| s.buffer.size()).sum::<u64>();
-        self.geometry.bytes() + slots
+        self.geometry.bytes() + self.targets.bytes() + slots
     }
 }

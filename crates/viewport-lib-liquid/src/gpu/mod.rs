@@ -6,6 +6,7 @@ mod install;
 mod packing;
 mod pipeline;
 mod plugin;
+mod targets;
 
 pub use install::{Liquid, LiquidHandle};
 pub use plugin::LiquidPlugin;

@@ -24,8 +24,11 @@ pub(crate) struct LiquidUniform {
     pub centre_abs: [f32; 4],
     /// Scale on vertex XY (a patch's half size).
     pub half_extent: [f32; 4],
-    /// Body colour; w is the roughness.
-    pub body: [f32; 4],
+    /// Roughness, refraction, foam depth.
+    pub params: [f32; 4],
+    /// Absorption.
+    pub absorption: [f32; 4],
+    pub foam: [f32; 4],
     pub waves: [GpuWave; MAX_WAVES],
 }
 
@@ -54,14 +57,18 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     }
     u.centre_abs = [place.x as f32, place.y as f32, count as f32, 0.0];
     u.half_extent = [scale.x, scale.y, 0.0, 0.0];
-    let [r, g, b] = look.body_colour;
-    u.body = [r, g, b, look.roughness];
+    u.params = [look.roughness, look.refraction, look.foam_depth, 0.0];
+    let a = look.absorption;
+    u.absorption = [a[0], a[1], a[2], 0.0];
+    let f = look.foam_colour;
+    u.foam = [f[0], f[1], f[2], 0.0];
     u
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::look::LiquidLook;
     use crate::waves::{Wave, WaveSet};
     use glam::{DVec2, Vec2};
 
@@ -71,10 +78,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Four vec4 fields, then eight waves of two vec4 each.
+        // Six vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            4 * 16 + MAX_WAVES * 32
+            6 * 16 + MAX_WAVES * 32
         );
     }
 
@@ -84,6 +91,18 @@ mod tests {
         assert_eq!(u.centre_rel, [10.0, 5.0, -1.5, 2.5]);
         assert_eq!(&u.centre_abs[..2], &[1000.0, -20.0]);
         assert_eq!(&u.half_extent[..2], &[5.0, 3.0]);
+    }
+
+    #[test]
+    fn look_is_packed_in_field_order() {
+        let look = LiquidLook::WATER;
+        let u = pack(&item(WaveSet::new(0.0)).with_look(look), DVec3::ZERO);
+        assert_eq!(
+            u.params,
+            [look.roughness, look.refraction, look.foam_depth, 0.0]
+        );
+        assert_eq!(&u.absorption[..3], &look.absorption);
+        assert_eq!(&u.foam[..3], &look.foam_colour);
     }
 
     #[test]
