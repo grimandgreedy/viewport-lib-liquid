@@ -1,4 +1,4 @@
-//! The windowed showcase: a mode bar along the top, scene time and the active
+//! The windowed showcase: a mode bar along the top, the clock and the active
 //! mode's controls on the left, and the viewport in the middle.
 
 use eframe::{egui, wgpu};
@@ -6,6 +6,7 @@ use viewport_lib::input::adapters::{AdapterCtx, egui as vpl_egui};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{FrameTime, OffscreenViewportTarget, OrbitCameraController, ViewportContext};
 
+use crate::clock::{Clock, STEP};
 use crate::modes::{ModeId, Modes};
 use crate::stage;
 
@@ -35,8 +36,7 @@ pub fn run() -> eframe::Result {
                 orbit: OrbitCameraController::new_stateless(),
                 modes,
                 mode,
-                time: 0.0,
-                playing: true,
+                clock: Clock::default(),
                 target: None,
             }))
         }),
@@ -53,9 +53,7 @@ struct App {
     orbit: OrbitCameraController,
     modes: Modes,
     mode: ModeId,
-    /// Scene time in seconds.
-    time: f32,
-    playing: bool,
+    clock: Clock,
     target: Option<Target>,
 }
 
@@ -67,7 +65,7 @@ impl App {
         }
         self.mode = mode;
         self.modes.activate(&mut self.instance, mode);
-        self.time = 0.0;
+        self.clock.reset();
     }
 }
 
@@ -107,15 +105,25 @@ impl eframe::App for App {
             .default_width(280.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let label = if self.playing { "Pause" } else { "Play" };
+                    let label = if self.clock.playing { "Pause" } else { "Play" };
                     if ui.button(label).clicked() {
-                        self.playing = !self.playing;
+                        self.clock.playing = !self.clock.playing;
+                    }
+                    if ui
+                        .add_enabled(!self.clock.playing, egui::Button::new("Step"))
+                        .clicked()
+                    {
+                        self.clock.request_step();
                     }
                     if ui.button("Reset").clicked() {
-                        self.time = 0.0;
+                        self.clock.reset();
                     }
                 });
-                ui.label(format!("t = {:.2} s", self.time));
+                ui.label(format!(
+                    "t = {:.2} s (step {})",
+                    self.clock.time,
+                    (self.clock.time / STEP).round() as u64
+                ));
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.modes.controls(self.mode, ui);
@@ -123,11 +131,12 @@ impl eframe::App for App {
             });
 
         let wall_dt = ctx.input(|i| i.stable_dt);
-        if self.playing {
-            self.time += wall_dt;
-            self.modes.step(self.mode, wall_dt);
+        let steps = self.clock.advance(wall_dt);
+        for _ in 0..steps {
+            self.modes.step(self.mode, STEP);
         }
-        self.modes.update(self.mode, &mut self.instance, self.time);
+        self.modes
+            .update(self.mode, &mut self.instance, self.clock.time);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -171,10 +180,11 @@ impl eframe::App for App {
                     self.instance.handle_event(ev);
                 }
 
-                self.instance.frame_data_mut().time = Some(FrameTime::fixed(self.time as f64));
+                self.instance.frame_data_mut().time =
+                    Some(FrameTime::fixed(self.clock.time as f64));
                 self.instance.update_orbit(&mut self.orbit, wall_dt);
                 self.modes
-                    .submit(self.mode, self.instance.frame_data_mut(), self.time);
+                    .submit(self.mode, self.instance.frame_data_mut(), self.clock.time);
                 let cmd = self
                     .instance
                     .render(&rs.device, &rs.queue, target.inner.render_view());

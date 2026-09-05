@@ -1,18 +1,16 @@
 //! Saving a mode's frames as PNG files, with no window.
 //!
-//! Each frame is a sixtieth of a second after the last, and the camera follows
-//! a fixed sweep.
+//! Each frame is one fixed step after the last, and the camera follows a fixed
+//! sweep, so frame N of a mode is the same picture on every run.
 
 use std::path::{Path, PathBuf};
 
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{FrameTime, InputOwnership, ViewportContext, gpu};
 
+use crate::clock::{Clock, STEP};
 use crate::modes::{ModeId, Modes};
 use crate::stage;
-
-/// Scene time between saved frames, in seconds.
-const FRAME_DT: f32 = 1.0 / 60.0;
 
 const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -48,17 +46,17 @@ pub fn run(opts: &DumpOptions) -> Result<(), String> {
         waited += 1;
     }
 
-    let mut time = 0.0;
+    let mut clock = Clock::default();
     std::fs::create_dir_all(&opts.dir).map_err(|e| format!("{}: {e}", opts.dir.display()))?;
     for frame in 0..opts.frames {
-        scene.draw(time, true);
+        scene.draw(clock.time, true);
         let rgba = scene.target.read(&scene.device, &scene.queue)?;
         let path = opts
             .dir
             .join(format!("{}_{frame:04}.png", opts.mode.name()));
         write_png(&path, opts.size, &rgba)?;
-        scene.modes.step(opts.mode, FRAME_DT);
-        time += FRAME_DT;
+        scene.modes.step(opts.mode, STEP);
+        clock.tick();
     }
     println!(
         "wrote {} frames of {} to {}",

@@ -8,6 +8,7 @@
 //! Navigation: left or middle drag orbits, right drag pans, scroll zooms.
 
 mod app;
+mod clock;
 mod dump;
 mod modes;
 mod stage;

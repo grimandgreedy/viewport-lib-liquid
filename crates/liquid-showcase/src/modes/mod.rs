@@ -1,7 +1,7 @@
 //! The showcase modes. Each owns what it adds to the shared stage and the
 //! controls that drive it.
 //!
-//! A frame runs in this order: `step` to advance the mode, `update` for work
+//! A frame runs in this order: `step` once per fixed step, `update` for work
 //! on the CPU before the frame is assembled, then `submit` to add items to the
 //! assembled frame.
 
@@ -71,7 +71,7 @@ impl Modes {
     /// Show `active` and hide every other mode's content.
     pub fn activate(&mut self, _instance: &mut ViewportInstance, _active: ModeId) {}
 
-    /// Advance `active` by `dt` seconds.
+    /// Advance `active` by one fixed step.
     pub fn step(&mut self, active: ModeId, _dt: f32) {
         match active {
             ModeId::Lake => {}
