@@ -24,7 +24,7 @@ pub struct DumpOptions {
     pub frames: u32,
     pub dir: PathBuf,
     pub size: [u32; 2],
-    /// How far the camera turns about the water's centre each second, in
+    /// How far the camera turns about the basin's centre each second, in
     /// radians.
     pub sweep: f32,
     /// `key=value` settings applied to the mode before the first frame.

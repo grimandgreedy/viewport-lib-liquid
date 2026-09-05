@@ -1,23 +1,61 @@
-//! The scene every mode shares: flat ground under a daylight sky.
+//! The scene every mode shares: a basin cut into rolling ground, rocks on the
+//! shore and in the water, and a post standing in the middle, under a
+//! daylight sky.
+//!
+//! The basin has a deep end, a shallow end and sloped sides, so the modes
+//! have depth, shore and things under the surface to show.
 
 use glam::{Mat4, Quat, Vec3};
 
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{
     Camera, Colour, EnvironmentLighting, EnvironmentOptions, LightKind, LightSource,
-    LightingSettings, Material, TextureData, primitives,
+    LightingSettings, Material, MeshData, TextureData, primitives,
 };
 
-/// Rest height of the water.
+/// Rest height of the water in the basin.
 pub const WATER_LEVEL: f32 = -0.6;
 
-/// Half the width of the water's square, centred on the origin.
+/// Half the width of the water's square, centred on the basin.
 pub const WATER_HALF_EXTENT: f32 = 13.0;
 
 const GROUND_SIZE: f32 = 240.0;
 
-/// Height of the ground, a little under the water's rest level.
-const GROUND_LEVEL: f32 = -0.8;
+const GROUND_CELLS: u32 = 480;
+
+/// Ground height at `(x, y)`: rolling land with an oval basin at the origin,
+/// deeper towards `-x`.
+pub fn ground_height(x: f32, y: f32) -> f32 {
+    let r = basin_radius(x, y);
+    let inside = 1.0 - smoothstep(4.0, 11.0, r);
+    let depth = 1.8 + 1.2 * smoothstep(6.0, -6.0, x);
+    let floor = 0.12 * (0.7 * x).sin() * (0.5 * y + 0.3).cos();
+    let land = 0.35 * (0.21 * x + 0.4).sin() * (0.17 * y).sin() * smoothstep(11.0, 18.0, r);
+    -depth * inside + floor * inside + land
+}
+
+/// The basin's distance measure: 1 apart along `x`, squeezed along `y`.
+fn basin_radius(x: f32, y: f32) -> f32 {
+    (x * x + (y * 1.3) * (y * 1.3)).sqrt()
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn ground_mesh() -> MeshData {
+    let mut mesh = primitives::grid_plane(GROUND_SIZE, GROUND_SIZE, GROUND_CELLS, GROUND_CELLS);
+    let e = 0.05;
+    for (p, n) in mesh.positions.iter_mut().zip(mesh.normals.iter_mut()) {
+        let (x, y) = (p[0], p[1]);
+        p[2] = ground_height(x, y);
+        let dx = ground_height(x + e, y) - ground_height(x - e, y);
+        let dy = ground_height(x, y + e) - ground_height(x, y - e);
+        *n = Vec3::new(-dx, -dy, 2.0 * e).normalize().to_array();
+    }
+    mesh
+}
 
 /// A sky from a deep zenith to a pale horizon, with darker ground below, as an
 /// equirectangular HDR image.
@@ -62,8 +100,8 @@ fn lighting() -> LightingSettings {
     ls
 }
 
-/// The camera across the water from above, turned by `yaw` radians about the
-/// water's centre. The frame dump turns it to sweep the
+/// The camera across the basin from above the shallow end, turned by `yaw`
+/// radians about the basin's centre. The frame dump turns it to sweep the
 /// scene on a fixed path.
 pub fn camera(yaw: f32) -> Camera {
     Camera::orbit(
@@ -95,17 +133,52 @@ pub fn build(
 
     let res = instance.resources_mut();
     let ground = res
-        .upload_mesh_data(
-            device,
-            &primitives::grid_plane(GROUND_SIZE, GROUND_SIZE, 1, 1),
-        )
+        .upload_mesh_data(device, &ground_mesh())
         .expect("ground mesh");
+    let rock = res
+        .upload_mesh_data(device, &primitives::icosphere(1.0, 2))
+        .expect("rock mesh");
+    let post = res
+        .upload_mesh_data(device, &primitives::cylinder(0.12, 4.0, 16))
+        .expect("post mesh");
     let earth = res
         .upload_material(Material::pbr(Colour::srgb_rgb(0.52, 0.45, 0.33), 0.0, 0.92))
         .expect("earth material");
-    instance.scene_mut().add(
-        Some(ground),
-        Mat4::from_translation(Vec3::new(0.0, 0.0, GROUND_LEVEL)),
-        earth,
+    let stone = res
+        .upload_material(Material::pbr(Colour::srgb_rgb(0.42, 0.41, 0.4), 0.0, 0.8))
+        .expect("stone material");
+    let wood = res
+        .upload_material(Material::pbr(Colour::srgb_rgb(0.33, 0.22, 0.13), 0.0, 0.75))
+        .expect("wood material");
+
+    let scene = instance.scene_mut();
+    scene.add(Some(ground), Mat4::IDENTITY, earth);
+
+    // Rocks: on the shore, half in the water, and one under it.
+    let rocks = [
+        ([7.5, 3.0], [1.4, 1.0, 0.9], 0.4),
+        ([-3.0, 6.2], [1.1, 1.3, 0.8], 1.1),
+        ([4.0, -4.5], [0.9, 0.8, 0.7], 2.3),
+        ([-6.5, -3.0], [1.2, 0.9, 0.6], 0.0),
+        ([1.5, 1.0], [0.7, 0.6, 0.5], 0.7),
+    ];
+    for ([x, y], scale, spin) in rocks {
+        let z = ground_height(x, y);
+        let model = Mat4::from_scale_rotation_translation(
+            Vec3::from_array(scale),
+            Quat::from_rotation_z(spin) * Quat::from_rotation_x(0.3 * spin),
+            Vec3::new(x, y, z),
+        );
+        scene.add(Some(rock), model, stone);
+    }
+
+    // A post rising out of the deep end, so the surface has something to
+    // meet.
+    let (px, py) = (-2.5, -1.0);
+    let base = ground_height(px, py);
+    scene.add(
+        Some(post),
+        Mat4::from_translation(Vec3::new(px, py, base + 2.0)),
+        wood,
     );
 }

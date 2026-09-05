@@ -1,4 +1,4 @@
-//! Lake: a square of water as a liquid item. The waves are drawn on the GPU,
+//! Lake: the basin filled with a liquid item. The waves are drawn on the GPU,
 //! and the surface is lit by the sky and the sun.
 
 use eframe::egui;
@@ -50,7 +50,7 @@ impl Lake {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Lake");
-        ui.label("A square of water as a liquid item: waves drawn on the GPU, lit by the sky and the sun.");
+        ui.label("The basin filled with a liquid item: waves drawn on the GPU, lit by the sky and the sun.");
         ui.separator();
 
         if ui.button("Reset look").clicked() {
