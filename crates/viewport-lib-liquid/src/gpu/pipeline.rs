@@ -18,6 +18,7 @@ const _: () = assert!(shared_wgsl::WGSL_VERSION == 12);
 
 const WAVES_WGSL: &str = include_str!("shaders/waves.wgsl");
 const SURFACE_WGSL: &str = include_str!("shaders/surface.wgsl");
+const DETAIL_WGSL: &str = include_str!("shaders/detail.wgsl");
 const SCENE_WGSL: &str = include_str!("shaders/scene.wgsl");
 const SHADE_WGSL: &str = include_str!("shaders/shade.wgsl");
 
@@ -31,6 +32,7 @@ pub(crate) fn shader_source() -> String {
         shared_wgsl::SHARED_PBR_WGSL,
         WAVES_WGSL,
         SURFACE_WGSL,
+        DETAIL_WGSL,
         SCENE_WGSL,
         SHADE_WGSL,
     ]

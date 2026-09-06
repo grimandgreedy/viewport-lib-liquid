@@ -56,9 +56,12 @@ impl LiquidItem {
     fn wave_surface_at(&self, xy: Vec2) -> Option<SurfaceSample> {
         let waves = &self.waves;
         match &self.surface {
-            LiquidSurface::Patch(patch) => patch
-                .contains(xy.as_dvec2())
-                .then(|| waves.surface_at(xy, self.time)),
+            LiquidSurface::Patch(patch) => {
+                let rest = waves.rest_at(xy, self.time);
+                patch
+                    .contains(rest.as_dvec2())
+                    .then(|| waves.surface_at(xy, self.time))
+            }
         }
     }
 

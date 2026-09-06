@@ -26,7 +26,7 @@ pub mod waves;
 mod gpu;
 
 pub use item::LiquidItem;
-pub use look::LiquidLook;
+pub use look::{LiquidLook, SurfaceDetail};
 pub use surface::{LiquidSurface, Patch};
 pub use waves::{MAX_WAVES, SurfaceSample, Wave, WaveSet};
 

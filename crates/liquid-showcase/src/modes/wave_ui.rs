@@ -6,36 +6,37 @@ use viewport_lib_liquid::{MAX_WAVES, Wave, WaveSet};
 
 use crate::stage::WATER_LEVEL;
 
-fn wave(degrees: f32, wavelength: f32, amplitude: f32, speed: f32) -> Wave {
+/// A wave with the speed of a deep-water wave of its length.
+fn wave(degrees: f32, wavelength: f32, amplitude: f32, steepness: f32) -> Wave {
     let a = degrees.to_radians();
-    Wave {
-        direction: Vec2::new(a.cos(), a.sin()),
-        wavelength,
-        amplitude,
-        speed,
-    }
+    let speed = (9.81 * wavelength / std::f32::consts::TAU).sqrt();
+    Wave::new(Vec2::new(a.cos(), a.sin()), wavelength, amplitude, speed).with_steepness(steepness)
 }
 
 pub fn calm() -> WaveSet {
     WaveSet::new(WATER_LEVEL)
-        .with_wave(wave(20.0, 9.0, 0.06, 1.4))
-        .with_wave(wave(-35.0, 4.5, 0.03, 1.0))
-        .with_wave(wave(80.0, 2.3, 0.012, 0.8))
-        .with_wave(wave(150.0, 0.9, 0.004, 0.6))
+        .with_wave(wave(20.0, 7.0, 0.035, 0.25))
+        .with_wave(wave(-5.0, 4.3, 0.022, 0.2))
+        .with_wave(wave(50.0, 2.9, 0.014, 0.15))
+        .with_wave(wave(-30.0, 1.7, 0.008, 0.12))
+        .with_wave(wave(75.0, 1.1, 0.005, 0.1))
+        .with_wave(wave(5.0, 0.7, 0.003, 0.08))
 }
 
 pub fn choppy() -> WaveSet {
     WaveSet::new(WATER_LEVEL)
-        .with_wave(wave(10.0, 6.0, 0.16, 2.2))
-        .with_wave(wave(-50.0, 3.4, 0.09, 1.8))
-        .with_wave(wave(65.0, 1.9, 0.05, 1.4))
-        .with_wave(wave(140.0, 1.1, 0.025, 1.2))
+        .with_wave(wave(10.0, 5.5, 0.12, 0.3))
+        .with_wave(wave(-25.0, 3.6, 0.07, 0.25))
+        .with_wave(wave(35.0, 2.3, 0.045, 0.2))
+        .with_wave(wave(-55.0, 1.5, 0.025, 0.12))
+        .with_wave(wave(70.0, 0.95, 0.014, 0.08))
 }
 
 pub fn swell() -> WaveSet {
     WaveSet::new(WATER_LEVEL)
-        .with_wave(wave(0.0, 16.0, 0.28, 3.0))
-        .with_wave(wave(15.0, 11.0, 0.12, 2.5))
+        .with_wave(wave(0.0, 16.0, 0.28, 0.35))
+        .with_wave(wave(15.0, 11.0, 0.12, 0.25))
+        .with_wave(wave(-20.0, 6.0, 0.04, 0.15))
 }
 
 /// Preset buttons, the rest level and one block of sliders per wave.
@@ -79,6 +80,7 @@ pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
             );
             ui.add(egui::Slider::new(&mut w.amplitude, 0.0..=0.5).text("amplitude"));
             ui.add(egui::Slider::new(&mut w.speed, 0.0..=6.0).text("speed"));
+            ui.add(egui::Slider::new(&mut w.steepness, 0.0..=1.0).text("steepness"));
         });
         ui.add_space(4.0);
     }
@@ -89,10 +91,17 @@ pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
         .add_enabled(set.waves.len() < MAX_WAVES, egui::Button::new("Add wave"))
         .clicked()
     {
-        set.waves.push(wave(45.0, 3.0, 0.05, 1.5));
+        set.waves.push(wave(45.0, 3.0, 0.05, 0.1));
     }
 
     ui.separator();
     let peak: f32 = set.waves.iter().map(|w| w.amplitude).sum();
     ui.label(format!("Largest possible height above rest: {peak:.2}"));
+    let steepness: f32 = set.waves.iter().map(|w| w.steepness).sum();
+    if steepness >= 1.0 {
+        ui.colored_label(
+            egui::Color32::YELLOW,
+            format!("Steepness adds up to {steepness:.2}: crests can fold over"),
+        );
+    }
 }

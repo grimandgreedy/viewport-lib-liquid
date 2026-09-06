@@ -2,7 +2,8 @@
 //! every mode that draws a liquid item.
 
 use eframe::egui;
-use viewport_lib_liquid::LiquidLook;
+use glam::Vec2;
+use viewport_lib_liquid::{LiquidLook, SurfaceDetail};
 
 pub fn number(key: &str, value: &str) -> Result<f32, String> {
     value
@@ -18,6 +19,8 @@ pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result
         "roughness" => set(&mut look.roughness),
         "refraction" => set(&mut look.refraction),
         "foam" => set(&mut look.foam_depth),
+        "detail" => set(&mut look.detail.strength),
+        "detail_scale" => set(&mut look.detail.scale),
         _ => return None,
     })
 }
@@ -50,4 +53,29 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
         ui.color_edit_button_rgb(&mut look.foam_colour);
     });
     ui.add(egui::Slider::new(&mut look.foam_depth, 0.0..=1.0).text("depth"));
+    ui.separator();
+
+    detail_editor(ui, &mut look.detail);
+}
+
+fn detail_editor(ui: &mut egui::Ui, detail: &mut SurfaceDetail) {
+    ui.label("Fine ripples");
+    ui.add(
+        egui::Slider::new(&mut detail.scale, 0.2..=6.0)
+            .logarithmic(true)
+            .text("largest size"),
+    );
+    ui.add(egui::Slider::new(&mut detail.strength, 0.0..=0.4).text("strength"));
+    let mut degrees = detail.drift.y.atan2(detail.drift.x).to_degrees();
+    let mut speed = detail.drift.length();
+    let turned = ui
+        .add(egui::Slider::new(&mut degrees, -180.0..=180.0).text("drift direction"))
+        .changed();
+    let sped = ui
+        .add(egui::Slider::new(&mut speed, 0.0..=2.0).text("drift speed"))
+        .changed();
+    if turned || sped {
+        let a = degrees.to_radians();
+        detail.drift = Vec2::new(a.cos(), a.sin()) * speed;
+    }
 }

@@ -1,31 +1,6 @@
 // Shading the surface: what is seen through it, what it reflects, and the
 // foam and soft edge where it meets the shore.
 
-// Noise for the foam's pattern, hashed from integer cell coordinates so the
-// pattern is the same on every device.
-fn liquid_hash2(cell: vec2<i32>) -> vec2<f32> {
-    var v = bitcast<vec2<u32>>(cell) * 1664525u + 1013904223u;
-    v.x += v.y * 1664525u;
-    v.y += v.x * 1664525u;
-    v = v ^ (v >> vec2<u32>(16u));
-    v.x += v.y * 1664525u;
-    v.y += v.x * 1664525u;
-    v = v ^ (v >> vec2<u32>(16u));
-    return vec2<f32>(v) * (1.0 / 4294967295.0);
-}
-
-// Value noise at `p`, in [0, 1].
-fn liquid_noise(p: vec2<f32>) -> f32 {
-    let i = vec2<i32>(floor(p));
-    let f = fract(p);
-    let u = f * f * (3.0 - 2.0 * f);
-    let a = liquid_hash2(i).x;
-    let b = liquid_hash2(i + vec2<i32>(1, 0)).x;
-    let c = liquid_hash2(i + vec2<i32>(0, 1)).x;
-    let d = liquid_hash2(i + vec2<i32>(1, 1)).x;
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
 // Lit by the scene as a matte surface facing `n`: how the scattering inside
 // the liquid, and the foam on it, are lit.
 fn liquid_matte(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, roughness: f32) -> vec3<f32> {
@@ -83,10 +58,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let t = liquid.centre_rel.w;
 
-    // The normal comes from the waves at the pixel rather than the vertices,
-    // so ripples shorter than a grid cell still shade.
+    // The normal comes from the waves and ripples at the pixel rather than the
+    // vertices, so detail finer than a grid cell still shades.
     let s = liquid_surface(in.world_xy);
-    var n = normalize(vec3<f32>(-s.y, -s.z, 1.0));
+    let detail = liquid_detail(in.world_xy, t);
+    var n = liquid_wave_normal(s, detail);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
@@ -97,8 +73,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if under {
         n = -n;
     }
-    // The waves can tilt the normal past the edge of what the eye sees; tilt
-    // it back so it faces the eye a little.
+    // Detail can tilt the normal past the edge of what the eye sees; tilt it
+    // back so it faces the eye a little.
     let facing = dot(n, v);
     if facing < 0.05 {
         n = normalize(n + v * (0.05 - facing));
@@ -146,10 +122,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
     var colour = liquid_reflection(in.world_rel, n, v, roughness) + (1.0 - fresnel) * through;
 
-    // Foam along the shore: patches and streaks close together at the waterline and thinning out to none at
+    // Foam along the shore: patches and streaks that drift with the ripples,
+    // close together at the waterline and thinning out to none at
     // `foam_depth`.
     if foam_depth > 0.0 {
-        let p = in.world_xy;
+        let p = in.world_xy - liquid.detail.zw * (t * 0.5);
         let fine = liquid_noise(p * 5.3 + vec2<f32>(3.1, 7.7)) * 0.6
             + liquid_noise(p * 13.0 + vec2<f32>(1.3, 2.9)) * 0.4;
         let pattern = liquid_noise(p * 1.7) * 0.55 + fine * 0.45;

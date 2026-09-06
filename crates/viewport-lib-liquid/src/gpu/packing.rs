@@ -11,7 +11,7 @@ use crate::waves::MAX_WAVES;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub(crate) struct GpuWave {
     pub dir_k_amp: [f32; 4],
-    pub speed: [f32; 4],
+    pub speed_steepness: [f32; 4],
 }
 
 #[repr(C)]
@@ -30,6 +30,8 @@ pub(crate) struct LiquidUniform {
     pub absorption: [f32; 4],
     pub scatter: [f32; 4],
     pub foam: [f32; 4],
+    /// Detail scale, strength, drift along X and Y.
+    pub detail: [f32; 4],
     pub waves: [GpuWave; MAX_WAVES],
 }
 
@@ -53,7 +55,7 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     let mut count = 0;
     for (slot, w) in u.waves.iter_mut().zip(item.waves.active()) {
         slot.dir_k_amp = [w.direction.x, w.direction.y, w.wavenumber, w.amplitude];
-        slot.speed = [w.speed, 0.0, 0.0, 0.0];
+        slot.speed_steepness = [w.speed, w.steepness, 0.0, 0.0];
         count += 1;
     }
     u.centre_abs = [place.x as f32, place.y as f32, count as f32, 0.0];
@@ -70,6 +72,13 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     u.scatter = [c[0], c[1], c[2], 0.0];
     let f = look.foam_colour;
     u.foam = [f[0], f[1], f[2], 0.0];
+    let detail = look.detail;
+    u.detail = [
+        detail.scale,
+        detail.strength,
+        detail.drift.x,
+        detail.drift.y,
+    ];
     u
 }
 
@@ -86,10 +95,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Seven vec4 fields, then eight waves of two vec4 each.
+        // Eight vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            7 * 16 + MAX_WAVES * 32
+            8 * 16 + MAX_WAVES * 32
         );
     }
 
@@ -117,28 +126,22 @@ mod tests {
         assert_eq!(&u.absorption[..3], &look.absorption);
         assert_eq!(&u.scatter[..3], &look.scatter_colour);
         assert_eq!(&u.foam[..3], &look.foam_colour);
+        assert_eq!(u.detail[..2], [look.detail.scale, look.detail.strength]);
+        assert_eq!(u.detail[2..], look.detail.drift.to_array());
     }
 
     #[test]
     fn waves_are_packed_as_the_cpu_sum_uses_them() {
         let waves = WaveSet::new(0.0)
-            .with_wave(Wave {
-                direction: Vec2::new(3.0, 4.0),
-                wavelength: std::f32::consts::TAU,
-                amplitude: 0.2,
-                speed: 1.5,
-            })
-            .with_wave(Wave {
-                direction: Vec2::X,
-                wavelength: 0.0,
-                amplitude: 1.0,
-                speed: 1.0,
-            });
+            .with_wave(
+                Wave::new(Vec2::new(3.0, 4.0), std::f32::consts::TAU, 0.2, 1.5).with_steepness(0.4),
+            )
+            .with_wave(Wave::new(Vec2::X, 0.0, 1.0, 1.0));
         let u = pack(&item(waves), DVec3::ZERO);
         // The zero-wavelength wave is dropped, as the CPU sum drops it.
         assert_eq!(u.centre_abs[2], 1.0);
         assert_eq!(u.waves[0].dir_k_amp, [0.6, 0.8, 1.0, 0.2]);
-        assert_eq!(u.waves[0].speed[0], 1.5);
+        assert_eq!(u.waves[0].speed_steepness[..2], [1.5, 0.4]);
         assert_eq!(u.waves[1], GpuWave::default());
     }
 }
