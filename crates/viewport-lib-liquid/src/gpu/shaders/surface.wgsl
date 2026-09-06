@@ -15,6 +15,7 @@ struct Liquid {
     params: vec4<f32>,
     // Absorption per world unit.
     absorption: vec4<f32>,
+    scatter: vec4<f32>,
     // Foam colour.
     foam: vec4<f32>,
     waves: array<LiquidWave, LIQUID_MAX_WAVES>,

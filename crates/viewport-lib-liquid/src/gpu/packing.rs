@@ -28,6 +28,7 @@ pub(crate) struct LiquidUniform {
     pub params: [f32; 4],
     /// Absorption.
     pub absorption: [f32; 4],
+    pub scatter: [f32; 4],
     pub foam: [f32; 4],
     pub waves: [GpuWave; MAX_WAVES],
 }
@@ -65,6 +66,8 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     ];
     let a = look.absorption;
     u.absorption = [a[0], a[1], a[2], 0.0];
+    let c = look.scatter_colour;
+    u.scatter = [c[0], c[1], c[2], 0.0];
     let f = look.foam_colour;
     u.foam = [f[0], f[1], f[2], 0.0];
     u
@@ -83,10 +86,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Six vec4 fields, then eight waves of two vec4 each.
+        // Seven vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            6 * 16 + MAX_WAVES * 32
+            7 * 16 + MAX_WAVES * 32
         );
     }
 
@@ -112,6 +115,7 @@ mod tests {
             ]
         );
         assert_eq!(&u.absorption[..3], &look.absorption);
+        assert_eq!(&u.scatter[..3], &look.scatter_colour);
         assert_eq!(&u.foam[..3], &look.foam_colour);
     }
 

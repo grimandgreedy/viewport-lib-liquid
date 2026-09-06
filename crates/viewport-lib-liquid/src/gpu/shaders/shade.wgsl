@@ -26,8 +26,8 @@ fn liquid_noise(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
-// Lit by the scene as a matte surface facing `n`: how the foam on the liquid
-// is lit.
+// Lit by the scene as a matte surface facing `n`: how the scattering inside
+// the liquid, and the foam on it, are lit.
 fn liquid_matte(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, roughness: f32) -> vec3<f32> {
     var inp: PbrInputs;
     inp.world_pos = world;
@@ -138,7 +138,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         path = distance(in.world_rel, seen) + max(in.world_rel.z - seen.z, 0.0);
     }
     let transmittance = exp(-liquid.absorption.rgb * path);
-    let through = scene_colour_at(refracted) * transmittance;
+    let scattered = liquid_matte(in.world_rel, vec3<f32>(0.0, 0.0, 1.0), v, liquid.scatter.rgb, 1.0);
+    let through = scene_colour_at(refracted) * transmittance
+        + scattered * (vec3<f32>(1.0) - transmittance);
 
     // What is not reflected is transmitted.
     let fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);

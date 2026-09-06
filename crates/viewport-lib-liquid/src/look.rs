@@ -3,12 +3,21 @@
 /// How the surface and the liquid under it are shaded. The surface is lit by
 /// the scene's lights and environment; the scene behind it is seen through the
 /// liquid, dimmed and tinted by the distance the light travels in it.
+///
+/// Every liquid is drawn the same way, and its kind comes from the values
+/// alone. Clear water absorbs little, so what is behind shows through. A
+/// liquid that absorbs a lot per unit, such as mud, hides what is behind it
+/// and shows its scatter colour as its own colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LiquidLook {
     /// How much of each colour channel is absorbed per world unit the light
     /// travels through the liquid. Water loses red first, so a deep pool turns
     /// blue-green and then dark.
     pub absorption: [f32; 3],
+    /// Colour of the light the liquid scatters back towards the eye, linear
+    /// RGB, lit by the scene. Shows where the liquid is deep enough to hide what
+    /// is behind it.
+    pub scatter_colour: [f32; 3],
     /// Surface roughness. Low values give a mirror with a tight sun glint.
     pub roughness: f32,
     /// How strongly the surface bends the view of the scene behind it.
@@ -27,6 +36,7 @@ impl LiquidLook {
     /// Clear lake water.
     pub const WATER: Self = Self {
         absorption: [0.45, 0.11, 0.075],
+        scatter_colour: [0.008, 0.035, 0.04],
         roughness: 0.06,
         refraction: 0.6,
         shore_softness: 0.12,
