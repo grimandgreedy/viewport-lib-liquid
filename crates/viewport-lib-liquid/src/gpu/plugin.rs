@@ -36,8 +36,9 @@ struct Draw {
 /// or install it with [`Liquid`](crate::Liquid).
 ///
 /// Surfaces draw after the opaque scene and before anything see-through: the
-/// scene is copied, and the surface shaded over it looking through the copy.
-/// Surfaces draw on the HDR path only.
+/// scene is copied, the surface shaded over it looking through the copy, and
+/// its depth then written, so spray and other see-through effects sort
+/// against it. Surfaces draw on the HDR path only.
 #[derive(Default)]
 pub struct LiquidPlugin {
     gpu: Option<LiquidGpu>,
@@ -102,6 +103,31 @@ impl LiquidPlugin {
         pass.set_pipeline(&gpu.colour);
         pass.set_bind_group(0, ctx.camera_bind_group, &[]);
         pass.set_bind_group(2, &scene, &[]);
+        self.draw_all(&mut pass);
+    }
+
+    fn encode_depth(
+        &self,
+        gpu: &LiquidGpu,
+        encoder: &mut gpu::CommandEncoder,
+        ctx: &EncoderScopeContext<'_>,
+    ) {
+        let mut pass = encoder.begin_render_pass(&gpu::RenderPassDescriptor {
+            label: Some("liquid_depth_pass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(gpu::RenderPassDepthStencilAttachment {
+                view: ctx.scene_depth,
+                depth_ops: Some(gpu::Operations {
+                    load: gpu::LoadOp::Load,
+                    store: gpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&gpu.depth);
+        pass.set_bind_group(0, ctx.camera_bind_group, &[]);
         self.draw_all(&mut pass);
     }
 
@@ -173,7 +199,7 @@ impl ItemTypePlugin for LiquidPlugin {
 
     fn encoder_scopes(&self) -> &[EncoderScope] {
         // After the opaque scene and before the depth-read and transparent
-        // passes.
+        // passes, where soft and see-through particles draw.
         &[EncoderScope::OnOpaqueSurfaces]
     }
 
@@ -190,6 +216,7 @@ impl ItemTypePlugin for LiquidPlugin {
         }
         let Some(gpu) = &self.gpu else { return };
         self.encode_colour(gpu, encoder, ctx);
+        self.encode_depth(gpu, encoder, ctx);
     }
 
     fn draw_calls(&self) -> u32 {

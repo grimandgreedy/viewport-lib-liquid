@@ -1,9 +1,10 @@
-//! The surface shader and the pipeline that draws it.
+//! The surface shader and the two pipelines that draw it.
 //!
 //! The colour pipeline shades the surface onto the scene colour, reading a
 //! copy of the scene and the scene depth to see through the liquid; it tests
 //! depth against a buffer of the liquid's own, because the scene depth it
-//! reads cannot also be its attachment.
+//! reads cannot also be its attachment. The depth pipeline then writes the
+//! surface into the scene depth, so what draws after it sorts against it.
 
 use viewport_lib::gpu;
 use viewport_lib::plugin_api::{PluginResources, builders, depth, shared_wgsl};
@@ -38,6 +39,7 @@ pub(crate) fn shader_source() -> String {
 
 pub(crate) struct LiquidGpu {
     pub colour: gpu::RenderPipeline,
+    pub depth: gpu::RenderPipeline,
     /// Group 1: one item's `LiquidUniform`.
     item_layout: gpu::BindGroupLayout,
     /// Group 2: the scene colour copy and the scene depth.
@@ -124,8 +126,37 @@ impl LiquidGpu {
             },
         );
 
+        let depth_layout = builders::pipeline_layout(
+            device,
+            "liquid_depth_layout",
+            &[resources.group0_layout(), &item_layout],
+        );
+        let depth = builders::render_pipeline(
+            device,
+            builders::RenderPipelineDesc {
+                label: "liquid_depth",
+                layout: &depth_layout,
+                vertex_module: shader.get(),
+                vertex_entry: "vs_main",
+                vertex_buffers: &vertex,
+                fragment: None,
+                primitive: two_sided(),
+                depth_stencil: Some(builders::depth_stencil(
+                    target.depth_format,
+                    true,
+                    depth::DEPTH_COMPARE,
+                )),
+                multisample: gpu::MultisampleState {
+                    count: target.sample_count,
+                    ..Default::default()
+                },
+                cache: None,
+            },
+        );
+
         Self {
             colour,
+            depth,
             item_layout,
             scene_layout,
             colour_sampler: builders::clamp_linear_sampler(device, "liquid_scene_colour_sampler"),
