@@ -50,6 +50,8 @@ fn liquid_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f3
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+    // World units this pixel covers, taken before any pixel is discarded.
+    let footprint = max(length(dpdx(in.world_rel)), length(dpdy(in.world_rel)));
     let pixel = in.clip.xy;
     let d_behind = scene_depth_at(pixel);
     // Hidden behind something the opaque scene drew.
@@ -59,10 +61,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let t = liquid.centre_rel.w;
 
     // The normal comes from the waves and ripples at the pixel rather than the
-    // vertices, so detail finer than a grid cell still shades.
-    let s = liquid_surface(in.world_xy);
-    let detail = liquid_detail(in.world_xy, t);
-    var n = liquid_wave_normal(s, detail);
+    // vertices, so detail finer than a grid cell still shades. Detail too fine
+    // for the pixel is left out and roughens the surface instead.
+    let s = liquid_surface(in.world_xy, footprint);
+    let detail = liquid_detail(in.world_xy, t, footprint);
+    var n = liquid_wave_normal(s, detail.xy);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
@@ -79,7 +82,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if facing < 0.05 {
         n = normalize(n + v * (0.05 - facing));
     }
-    let roughness = liquid.params.x;
+    let r = liquid.params.x;
+    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + detail.z), 0.25), 1.0);
 
     let refraction = liquid.params.y;
     let shore_softness = liquid.params.z;

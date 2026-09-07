@@ -17,10 +17,22 @@ struct LiquidWaveSum {
     slope: vec2<f32>,
     // How much the waves squeeze the surface horizontally: XX, XY, YY.
     squeeze: vec3<f32>,
+    // Slope variance of the waves left out of `slope` and `squeeze` because
+    // they are too fine for the pixel.
+    lost: f32,
 };
 
-// Add one wave at rest position `xy` and time `t` to `sum`.
-fn liquid_wave_add(sum: ptr<function, LiquidWaveSum>, w: LiquidWave, xy: vec2<f32>, t: f32) {
+// How much of a detail of `wavelength` to keep where a pixel covers
+// `footprint` world units: all of it at eight pixels a wavelength or more,
+// none at three or fewer.
+fn liquid_detail_kept(wavelength: f32, footprint: f32) -> f32 {
+    return 1.0 - smoothstep(wavelength * 0.125, wavelength * 0.33, footprint);
+}
+
+// Add one wave at rest position `xy` and time `t` to `sum`. The shape terms
+// (slope and squeeze) of a wave too fine for `footprint` are faded out; pass
+// zero to keep them all.
+fn liquid_wave_add(sum: ptr<function, LiquidWaveSum>, w: LiquidWave, xy: vec2<f32>, t: f32, footprint: f32) {
     let dir = w.dir_k_amp.xy;
     let k = w.dir_k_amp.z;
     let amp = w.dir_k_amp.w;
@@ -30,8 +42,12 @@ fn liquid_wave_add(sum: ptr<function, LiquidWaveSum>, w: LiquidWave, xy: vec2<f3
     let c = cos(phase);
     (*sum).offset += dir * (steepness / k * c);
     (*sum).height += amp * s;
-    (*sum).slope += dir * (amp * k * c);
-    (*sum).squeeze += vec3<f32>(dir.x * dir.x, dir.x * dir.y, dir.y * dir.y) * (steepness * s);
+
+    let kept = liquid_detail_kept(6.2831853 / k, footprint);
+    (*sum).slope += dir * (amp * k * c * kept);
+    (*sum).squeeze += vec3<f32>(dir.x * dir.x, dir.x * dir.y, dir.y * dir.y) * (steepness * s * kept);
+    let slope = amp * k;
+    (*sum).lost += 0.5 * slope * slope * (1.0 - kept);
 }
 
 // Unit normal of the surface the sum describes, with `extra` slope added (the

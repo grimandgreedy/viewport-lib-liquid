@@ -37,7 +37,10 @@ pub struct LiquidLook {
 }
 
 /// Ripples too fine to move the surface, shaded over it: several layers of
-/// noise, each finer and slower than the last, drifting with the wind.
+/// noise, each finer and slower than the last, drifting with the wind. Where a
+/// layer is too fine for the pixels it covers it fades out and the surface
+/// grows rougher in its place, so distant water stays still rather than
+/// shimmering.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceDetail {
     /// Size of the largest ripples, in world units.

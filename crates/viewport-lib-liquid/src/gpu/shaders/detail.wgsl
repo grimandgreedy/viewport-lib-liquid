@@ -47,12 +47,14 @@ fn liquid_gradient_noise(p: vec2<f32>) -> vec3<f32> {
 
 const LIQUID_DETAIL_LAYERS: u32 = 5u;
 
-// Slope of the fine ripples at world `xy` and time `t`.
-fn liquid_detail(xy: vec2<f32>, t: f32) -> vec2<f32> {
+// Slope of the fine ripples at world `xy` and time `t` (xy), and the slope
+// variance of the layers too fine for a pixel covering `footprint` world
+// units (z).
+fn liquid_detail(xy: vec2<f32>, t: f32, footprint: f32) -> vec3<f32> {
     let scale = liquid.detail.x;
     let strength = liquid.detail.y;
     let drift = liquid.detail.zw;
-    var out = vec2<f32>(0.0);
+    var out = vec3<f32>(0.0);
     if strength <= 0.0 || scale <= 0.0 {
         return out;
     }
@@ -62,14 +64,19 @@ fn liquid_detail(xy: vec2<f32>, t: f32) -> vec2<f32> {
     var size = scale;
     var steep = strength;
     for (var i = 0u; i < LIQUID_DETAIL_LAYERS; i = i + 1u) {
-        // Finer ripples drift slower, as short water waves do. Two copies of
-        // a layer drift either side of the wind, so the pattern changes as it
-        // moves rather than sliding past as one.
-        let d = drift * sqrt(size / scale);
-        let side = vec2<f32>(-d.y, d.x) * 0.4;
-        let a = liquid_gradient_noise(rot * ((xy - (d + side) * t) / size));
-        let b = liquid_gradient_noise(rot * ((xy - (d - side) * t) / size) + vec2<f32>(37.0, 11.0));
-        out += transpose(rot) * (a.yz + b.yz) * (0.7 * steep);
+        let kept = liquid_detail_kept(size, footprint);
+        if kept > 0.0 {
+            // Finer ripples drift slower, as short water waves do. Two copies
+            // of a layer drift either side of the wind, so the pattern changes
+            // as it moves rather than sliding past as one.
+            let d = drift * sqrt(size / scale);
+            let side = vec2<f32>(-d.y, d.x) * 0.4;
+            let a = liquid_gradient_noise(rot * ((xy - (d + side) * t) / size));
+            let b = liquid_gradient_noise(rot * ((xy - (d - side) * t) / size) + vec2<f32>(37.0, 11.0));
+            let slope = transpose(rot) * (a.yz + b.yz) * (0.7 * steep * kept);
+            out = vec3<f32>(out.xy + slope, out.z);
+        }
+        out.z += 0.5 * steep * steep * (1.0 - kept);
         rot = turn * rot;
         size *= 0.47;
         steep *= 0.8;

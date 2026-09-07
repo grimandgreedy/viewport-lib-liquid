@@ -31,13 +31,14 @@ struct VertexOutput {
     @location(1) world_xy: vec2<f32>,
 };
 
-// The waves summed at world rest position `xy`.
-fn liquid_surface(xy: vec2<f32>) -> LiquidWaveSum {
+// The waves summed at world rest position `xy`, with those too fine for a
+// pixel covering `footprint` world units left out of the shape.
+fn liquid_surface(xy: vec2<f32>, footprint: f32) -> LiquidWaveSum {
     let t = liquid.centre_rel.w;
     let count = min(u32(liquid.centre_abs.z), LIQUID_MAX_WAVES);
     var sum: LiquidWaveSum;
     for (var i = 0u; i < count; i = i + 1u) {
-        liquid_wave_add(&sum, liquid.waves[i], xy, t);
+        liquid_wave_add(&sum, liquid.waves[i], xy, t, footprint);
     }
     return sum;
 }
@@ -46,7 +47,7 @@ fn liquid_surface(xy: vec2<f32>) -> LiquidWaveSum {
 fn vs_main(@location(0) local: vec2<f32>) -> VertexOutput {
     let offset = local * liquid.half_extent.xy;
     let world_xy = liquid.centre_abs.xy + offset;
-    let s = liquid_surface(world_xy);
+    let s = liquid_surface(world_xy, 0.0);
     let rel = vec3<f32>(
         liquid.centre_rel.xy + offset + s.offset,
         liquid.centre_rel.z + s.height,
