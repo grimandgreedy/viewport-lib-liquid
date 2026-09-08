@@ -13,7 +13,7 @@ struct Liquid {
     half_extent: vec4<f32>,
     // Roughness, refraction, shore softness, foam depth.
     params: vec4<f32>,
-    // Absorption per world unit.
+    // Absorption per world unit; w is the scene reflection strength.
     absorption: vec4<f32>,
     scatter: vec4<f32>,
     // Foam colour.

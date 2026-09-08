@@ -20,6 +20,7 @@ const WAVES_WGSL: &str = include_str!("shaders/waves.wgsl");
 const SURFACE_WGSL: &str = include_str!("shaders/surface.wgsl");
 const DETAIL_WGSL: &str = include_str!("shaders/detail.wgsl");
 const SCENE_WGSL: &str = include_str!("shaders/scene.wgsl");
+const REFLECT_WGSL: &str = include_str!("shaders/reflect.wgsl");
 const SHADE_WGSL: &str = include_str!("shaders/shade.wgsl");
 
 /// The surface shader: the shared group-0 bindings, depth and lighting
@@ -34,6 +35,7 @@ pub(crate) fn shader_source() -> String {
         SURFACE_WGSL,
         DETAIL_WGSL,
         SCENE_WGSL,
+        REFLECT_WGSL,
         SHADE_WGSL,
     ]
     .join("\n")

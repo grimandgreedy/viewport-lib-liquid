@@ -17,6 +17,7 @@ pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result
     let set = |field: &mut f32| number(key, value).map(|v| *field = v);
     Some(match key {
         "roughness" => set(&mut look.roughness),
+        "reflection" => set(&mut look.scene_reflection),
         "refraction" => set(&mut look.refraction),
         "foam" => set(&mut look.foam_depth),
         "detail" => set(&mut look.detail.strength),
@@ -43,6 +44,10 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
         ui.color_edit_button_rgb(&mut look.scatter_colour);
     });
     ui.add(egui::Slider::new(&mut look.roughness, 0.02..=1.0).text("roughness"));
+    ui.add(
+        egui::Slider::new(&mut look.scene_reflection, 0.0..=1.0)
+            .text("scene reflection (0: sky only)"),
+    );
     ui.add(egui::Slider::new(&mut look.refraction, 0.0..=3.0).text("refraction"));
     ui.add(egui::Slider::new(&mut look.shore_softness, 0.0..=1.0).text("shore softness"));
     ui.separator();

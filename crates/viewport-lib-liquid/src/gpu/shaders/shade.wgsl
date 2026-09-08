@@ -16,9 +16,20 @@ fn liquid_matte(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>,
     return viewport_pbr_shade(inp);
 }
 
-// What the surface reflects: the scene's lights and the environment, off a
-// smooth dielectric with no diffuse part.
-fn liquid_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec3<f32> {
+// What the surface reflects, for water's Fresnel factor `fresnel`: the
+// scene's lights, then what is on screen along the reflected ray where it
+// finds something, and the environment where it does not. The scene is looked
+// for along the reflection off `n_scene`, a smoother normal than `n`: the
+// finest ripples would turn each pixel's ray on and off the things it finds,
+// leaving a speckle no pixel is small enough to average out.
+fn liquid_reflection(
+    world: vec3<f32>,
+    n: vec3<f32>,
+    n_scene: vec3<f32>,
+    v: vec3<f32>,
+    roughness: f32,
+    fresnel: f32,
+) -> vec3<f32> {
     var inp: PbrInputs;
     inp.world_pos = world;
     inp.world_n = n;
@@ -31,8 +42,8 @@ fn liquid_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f3
     var lit = viewport_pbr_shade(inp);
 
     // With no albedo, all the helper adds besides the lights is the
-    // environment's reflection; take it back out to reflect it along a ray
-    // kept above the horizon instead. The arguments match the helper's own.
+    // environment's reflection; take it back out to choose what is reflected
+    // instead. The arguments match the helper's own.
     var environment = vec3<f32>(0.0);
     if lights.ibl_enabled != 0u {
         let r_aa = viewport_specular_aa_roughness(n, max(roughness, 0.04));
@@ -44,6 +55,20 @@ fn liquid_reflection(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f3
         r = normalize(vec3<f32>(r.xy, max(r.z, 0.03)));
         let n_env = normalize(v + r);
         environment = viewport_ibl_ambient(n_env, v, zero, 0.0, r_aa, vec3<f32>(0.02), 1.0);
+    }
+
+    let strength = liquid.absorption.w;
+    if strength > 0.0 {
+        let r = reflect(-v, n_scene);
+        // Rough water blurs reflections out; the environment's prefiltered
+        // reflection stands in for them. A ray skimming the surface finds
+        // whatever it happens to graze, so it fades out too.
+        let sharp = (1.0 - smoothstep(0.25, 0.5, roughness)) * smoothstep(0.02, 0.08, r.z);
+        if sharp > 0.0 {
+            let scene = liquid_scene_reflection(world, r);
+            let w = scene.a * sharp * strength;
+            environment = mix(environment, scene.rgb * fresnel, w);
+        }
     }
     return lit + environment;
 }
@@ -124,7 +149,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // What is not reflected is transmitted.
     let fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    var colour = liquid_reflection(in.world_rel, n, v, roughness) + (1.0 - fresnel) * through;
+    var n_scene = liquid_wave_normal(s, detail.xy * 0.3);
+    if under {
+        n_scene = -n_scene;
+    }
+    var colour = liquid_reflection(in.world_rel, n, n_scene, v, roughness, fresnel) + (1.0 - fresnel) * through;
 
     // Foam along the shore: patches and streaks that drift with the ripples,
     // close together at the waterline and thinning out to none at

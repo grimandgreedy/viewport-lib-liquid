@@ -22,6 +22,9 @@ pub struct LiquidLook {
     pub scatter_colour: [f32; 3],
     /// Surface roughness. Low values give a mirror with a tight sun glint.
     pub roughness: f32,
+    /// How much of the scene on screen the surface reflects, from 0 (only the
+    /// environment) to 1. Off screen, the environment is reflected instead.
+    pub scene_reflection: f32,
     /// How strongly the surface bends the view of the scene behind it.
     pub refraction: f32,
     /// Depth over which the surface fades in where it meets the shore, in
@@ -74,6 +77,7 @@ impl LiquidLook {
         absorption: [0.45, 0.11, 0.075],
         scatter_colour: [0.008, 0.035, 0.04],
         roughness: 0.06,
+        scene_reflection: 1.0,
         refraction: 0.6,
         shore_softness: 0.12,
         foam_colour: [0.75, 0.78, 0.78],
