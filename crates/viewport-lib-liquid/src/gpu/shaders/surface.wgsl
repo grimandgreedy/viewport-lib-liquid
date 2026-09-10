@@ -15,6 +15,7 @@ struct Liquid {
     params: vec4<f32>,
     // Absorption per world unit; w is the scene reflection strength.
     absorption: vec4<f32>,
+    // Scatter colour; w is the caustics' strength.
     scatter: vec4<f32>,
     // Foam colour.
     foam: vec4<f32>,
@@ -41,6 +42,17 @@ fn liquid_surface(xy: vec2<f32>, footprint: f32) -> LiquidWaveSum {
         liquid_wave_add(&sum, liquid.waves[i], xy, t, footprint);
     }
     return sum;
+}
+
+// How disturbed the surface is: the summed slope of its waves.
+// Still water has neither foam nor caustics.
+fn liquid_agitation() -> f32 {
+    let count = min(u32(liquid.centre_abs.z), LIQUID_MAX_WAVES);
+    var slope = liquid.detail.y;
+    for (var i = 0u; i < count; i = i + 1u) {
+        slope += liquid.waves[i].dir_k_amp.z * liquid.waves[i].dir_k_amp.w;
+    }
+    return slope;
 }
 
 @vertex

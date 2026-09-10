@@ -39,6 +39,7 @@ impl Lake {
 
     pub fn configure(&mut self, key: &str, value: &str) -> Result<(), String> {
         match (key, value) {
+            ("preset", "still") => self.set = wave_ui::still(),
             ("preset", "calm") => self.set = wave_ui::calm(),
             ("preset", "choppy") => self.set = wave_ui::choppy(),
             ("preset", "swell") => self.set = wave_ui::swell(),

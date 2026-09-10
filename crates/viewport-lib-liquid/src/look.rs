@@ -20,6 +20,9 @@ pub struct LiquidLook {
     /// RGB, lit by the scene. Shows where the liquid is deep enough to hide what
     /// is behind it.
     pub scatter_colour: [f32; 3],
+    /// How strongly the ripples focus sunlight into caustics on the ground
+    /// under the liquid, from 0 (none) to 1.
+    pub caustics: f32,
     /// Surface roughness. Low values give a mirror with a tight sun glint.
     pub roughness: f32,
     /// How much of the scene on screen the surface reflects, from 0 (only the
@@ -74,8 +77,9 @@ impl SurfaceDetail {
 impl LiquidLook {
     /// Clear lake water.
     pub const WATER: Self = Self {
-        absorption: [0.45, 0.11, 0.075],
-        scatter_colour: [0.008, 0.035, 0.04],
+        absorption: [0.45, 0.07, 0.03],
+        scatter_colour: [0.005, 0.02, 0.05],
+        caustics: 0.6,
         roughness: 0.06,
         scene_reflection: 1.0,
         refraction: 0.6,

@@ -73,6 +73,29 @@ fn liquid_reflection(
     return lit + environment;
 }
 
+// How much brighter (or darker) the ripples' caustics make sunlit ground at
+// `seen`, `below` world units under the surface: a net of bright lines where
+// the ripples focus the sunlight, darker between them. Shadowed ground has
+// none. Very shallow ground has fine, weak caustics; they sharpen within the
+// first few tens of centimetres and spread out and fade with depth.
+// Caustics too fine for a pixel covering `footprint` fade to an even light.
+fn liquid_caustics(seen: vec3<f32>, below: f32, t: f32, strength: f32, footprint: f32) -> f32 {
+    let size = max(liquid.detail.x * 0.3, 0.05);
+    let drift = liquid.detail.zw;
+    let p = seen.xy / size;
+    let side = vec2<f32>(-drift.y, drift.x) * 0.4;
+    let a = liquid_gradient_noise(p - (drift + side) * (t / size)).x;
+    let b = liquid_gradient_noise(p * 1.37 - (drift - side) * (t / size) + vec2<f32>(19.0, 5.0)).x;
+    let lines = (1.0 - smoothstep(0.0, 0.2, abs(a))) * 0.6 + (1.0 - smoothstep(0.0, 0.17, abs(b))) * 0.5;
+    // The lines are about a third of a cell across; it is their width that
+    // has to cover enough pixels.
+    let focus = smoothstep(0.02, 0.3, below) * (1.0 - smoothstep(1.5, 5.0, below))
+        * liquid_detail_kept(size * 0.8, footprint);
+    let sun = viewport_sample_csm(seen, vec3<f32>(0.0, 0.0, 1.0));
+    // About energy-neutral: what the lines gain the ground between them loses.
+    return mix(1.0, 0.65 + 1.2 * lines, strength * focus * sun);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // World units this pixel covers, taken before any pixel is discarded.
@@ -137,14 +160,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         seen = behind;
     }
     // The scene lit what is behind as if in air. The light came down through
-    // the liquid to reach it, and then travels back up to the surface.
+    // the liquid to reach it, and then travels back up to the surface along
+    // the view ray, which bends towards straight down as it enters (Snell's
+    // law, water's index of 1.33).
+    let below = max(in.world_rel.z - seen.z, 0.0);
+    let cos_in = clamp(dot(n, v), 0.0, 1.0);
+    let cos_bent = sqrt(1.0 - (1.0 - cos_in * cos_in) / (1.33 * 1.33));
     var path = 1.0e4;
     if !viewport_depth_is_background(d_refracted) {
-        path = distance(in.world_rel, seen) + max(in.world_rel.z - seen.z, 0.0);
+        path = below / max(cos_bent, 0.1) + below;
     }
     let transmittance = exp(-liquid.absorption.rgb * path);
+    var behind_colour = scene_colour_at(refracted);
+    let agitation = liquid_agitation();
+    let caustics = liquid.scatter.w * smoothstep(0.0, 0.12, agitation);
+    if caustics > 0.0 && below > 0.0 {
+        behind_colour *= liquid_caustics(seen, below, t, caustics, footprint);
+    }
     let scattered = liquid_matte(in.world_rel, vec3<f32>(0.0, 0.0, 1.0), v, liquid.scatter.rgb, 1.0);
-    let through = scene_colour_at(refracted) * transmittance
+    let through = behind_colour * transmittance
         + scattered * (vec3<f32>(1.0) - transmittance);
 
     // What is not reflected is transmitted.
@@ -169,7 +203,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         // Thin where the fine noise is low, so patches read as bubbles and
         // lace rather than paint.
         let lace = 0.45 + 0.55 * smoothstep(0.3, 0.7, fine);
-        let foam = patches * lace * smoothstep(0.0, 0.3, band) * 0.85;
+        let foam = patches * lace * smoothstep(0.0, 0.3, band) * 0.85
+            * smoothstep(0.03, 0.2, agitation);
         let foam_lit = liquid_matte(in.world_rel, n, v, liquid.foam.rgb, 1.0);
         colour = mix(colour, foam_lit, foam);
     }

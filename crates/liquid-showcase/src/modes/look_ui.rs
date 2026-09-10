@@ -11,17 +11,30 @@ pub fn number(key: &str, value: &str) -> Result<f32, String> {
         .map_err(|_| format!("{key} takes a number, not {value}"))
 }
 
+pub fn triple(key: &str, value: &str) -> Result<[f32; 3], String> {
+    let parts: Vec<f32> = value
+        .split(',')
+        .map(|p| number(key, p))
+        .collect::<Result<_, _>>()?;
+    parts
+        .try_into()
+        .map_err(|_| format!("{key} takes three numbers, as r,g,b"))
+}
+
 /// Apply a `key=value` option to `look`. `None` when the key is not a look
 /// option.
 pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result<(), String>> {
     let set = |field: &mut f32| number(key, value).map(|v| *field = v);
     Some(match key {
+        "caustics" => set(&mut look.caustics),
         "roughness" => set(&mut look.roughness),
         "reflection" => set(&mut look.scene_reflection),
         "refraction" => set(&mut look.refraction),
         "foam" => set(&mut look.foam_depth),
         "detail" => set(&mut look.detail.strength),
         "detail_scale" => set(&mut look.detail.scale),
+        "absorption" => triple(key, value).map(|v| look.absorption = v),
+        "scatter" => triple(key, value).map(|v| look.scatter_colour = v),
         _ => return None,
     })
 }
@@ -43,6 +56,7 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
         ui.label("scatter colour");
         ui.color_edit_button_rgb(&mut look.scatter_colour);
     });
+    ui.add(egui::Slider::new(&mut look.caustics, 0.0..=1.0).text("caustics"));
     ui.add(egui::Slider::new(&mut look.roughness, 0.02..=1.0).text("roughness"));
     ui.add(
         egui::Slider::new(&mut look.scene_reflection, 0.0..=1.0)

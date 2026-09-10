@@ -13,6 +13,11 @@ fn wave(degrees: f32, wavelength: f32, amplitude: f32, steepness: f32) -> Wave {
     Wave::new(Vec2::new(a.cos(), a.sin()), wavelength, amplitude, speed).with_steepness(steepness)
 }
 
+/// Near-mirror water: one faint, long swell.
+pub fn still() -> WaveSet {
+    WaveSet::new(WATER_LEVEL).with_wave(wave(20.0, 12.0, 0.008, 0.0))
+}
+
 pub fn calm() -> WaveSet {
     WaveSet::new(WATER_LEVEL)
         .with_wave(wave(20.0, 7.0, 0.035, 0.25))
@@ -43,6 +48,9 @@ pub fn swell() -> WaveSet {
 pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
     ui.horizontal(|ui| {
         ui.label("Preset:");
+        if ui.button("Still").clicked() {
+            *set = still();
+        }
         if ui.button("Calm").clicked() {
             *set = calm();
         }

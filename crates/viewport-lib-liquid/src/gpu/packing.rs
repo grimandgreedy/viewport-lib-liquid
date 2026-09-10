@@ -28,6 +28,7 @@ pub(crate) struct LiquidUniform {
     pub params: [f32; 4],
     /// Absorption; w is the scene reflection strength.
     pub absorption: [f32; 4],
+    /// Scatter colour; w is the caustics' strength.
     pub scatter: [f32; 4],
     pub foam: [f32; 4],
     /// Detail scale, strength, drift along X and Y.
@@ -69,7 +70,7 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     let a = look.absorption;
     u.absorption = [a[0], a[1], a[2], look.scene_reflection];
     let c = look.scatter_colour;
-    u.scatter = [c[0], c[1], c[2], 0.0];
+    u.scatter = [c[0], c[1], c[2], look.caustics];
     let f = look.foam_colour;
     u.foam = [f[0], f[1], f[2], 0.0];
     let detail = look.detail;
@@ -126,6 +127,7 @@ mod tests {
         assert_eq!(&u.absorption[..3], &look.absorption);
         assert_eq!(u.absorption[3], look.scene_reflection);
         assert_eq!(&u.scatter[..3], &look.scatter_colour);
+        assert_eq!(u.scatter[3], look.caustics);
         assert_eq!(&u.foam[..3], &look.foam_colour);
         assert_eq!(u.detail[..2], [look.detail.scale, look.detail.strength]);
         assert_eq!(u.detail[2..], look.detail.drift.to_array());

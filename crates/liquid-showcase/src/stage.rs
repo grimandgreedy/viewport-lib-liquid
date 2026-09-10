@@ -62,15 +62,15 @@ fn ground_mesh() -> MeshData {
 fn sky_pixels() -> (Vec<f32>, u32, u32) {
     const W: u32 = 64;
     const H: u32 = 32;
-    let zenith = [0.18, 0.38, 0.85];
-    let horizon = [0.85, 0.9, 0.95];
+    let zenith = [0.1, 0.27, 0.8];
+    let horizon = [0.62, 0.74, 0.92];
     let below = [0.22, 0.2, 0.17];
     let mut px = Vec::with_capacity((W * H * 4) as usize);
     for y in 0..H {
         // 0 at the top row, 1 at the bottom; the horizon sits at 0.5.
         let t = y as f32 / (H - 1) as f32;
         let rgb: [f32; 3] = if t < 0.5 {
-            let k = (t / 0.5).powf(2.5);
+            let k = (t / 0.5).powf(1.6);
             std::array::from_fn(|i| zenith[i] + (horizon[i] - zenith[i]) * k)
         } else {
             let k = ((t - 0.5) / 0.5).powf(0.4);
