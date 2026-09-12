@@ -2,7 +2,7 @@
 // foam and soft edge where it meets the shore.
 
 // Lit by the scene as a matte surface facing `n`: how the scattering inside
-// the liquid, and the foam on it, are lit.
+// the liquid, and the foam and cover on it, are lit.
 fn liquid_matte(world: vec3<f32>, n: vec3<f32>, v: vec3<f32>, albedo: vec3<f32>, roughness: f32) -> vec3<f32> {
     var inp: PbrInputs;
     inp.world_pos = world;
@@ -40,6 +40,9 @@ fn liquid_reflection(
     inp.ao = 1.0;
     inp.emissive = vec3<f32>(0.0);
     var lit = viewport_pbr_shade(inp);
+    // The lights' glint as the helper gives it is for a surface reflecting
+    // 0.04 straight on; a liquid metal reflects many times that.
+    lit *= max(liquid.film.w / 0.04, 1.0);
 
     // With no albedo, all the helper adds besides the lights is the
     // environment's reflection; take it back out to choose what is reflected
@@ -54,7 +57,7 @@ fn liquid_reflection(
         var r = reflect(-v, n);
         r = normalize(vec3<f32>(r.xy, max(r.z, 0.03)));
         let n_env = normalize(v + r);
-        environment = viewport_ibl_ambient(n_env, v, zero, 0.0, r_aa, vec3<f32>(0.02), 1.0);
+        environment = viewport_ibl_ambient(n_env, v, zero, 0.0, r_aa, vec3<f32>(liquid.film.w), 1.0);
     }
 
     let strength = liquid.absorption.w;
@@ -71,6 +74,43 @@ fn liquid_reflection(
         }
     }
     return lit + environment;
+}
+
+// A film on the surface at world `xy`: how much of it lies here (x), its
+// thickness in micrometres (y), and how much of its banding a pixel covering
+// `footprint` still sees (z). It drifts slowly; within a patch the thickness
+// swirls, so the colours band. A thick film's bands are close together, and
+// where a pixel spans several they average out.
+fn liquid_film(xy: vec2<f32>, t: f32, footprint: f32) -> vec3<f32> {
+    let coverage = liquid.film.x;
+    if coverage <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let scale = liquid.film.z;
+    let p = (xy + vec2<f32>(0.03, 0.02) * t) / scale;
+    let lies = smoothstep(1.0 - coverage - 0.08, 1.0 - coverage + 0.08, liquid_noise(p));
+    let swirl = liquid_noise(p * 3.1 + vec2<f32>(liquid_noise(p * 1.7) * 2.0, 5.3));
+    let thickness = liquid.film.y * (0.3 + 1.4 * swirl);
+    // Bands a pixel spans: the swirl's change in thickness across it, as a
+    // path through the film, over the shortest wavelength.
+    let rise = liquid.film.y * 1.4 * 6.0 / scale;
+    let bands = 2.0 * 1.47 * 1000.0 * rise * footprint / 450.0;
+    let kept = liquid_detail_kept(scale / 3.0, footprint) * (1.0 - smoothstep(0.3, 1.0, bands));
+    return vec3<f32>(lies, thickness, kept);
+}
+
+// How light reflected from a film `thickness` micrometres thick is changed,
+// seen at `cos_view` to the surface's normal: the colours its two faces'
+// reflections reinforce, one of them turned over at the denser oil, up to
+// four times what one face reflects; twice as bright as one face, and white,
+// averaged over a span of thicknesses.
+fn liquid_film_colour(thickness: f32, cos_view: f32) -> vec3<f32> {
+    let index = 1.47;
+    let sin_in = sqrt(max(1.0 - cos_view * cos_view, 0.0)) / index;
+    let path = 2.0 * index * thickness * 1000.0 * sqrt(1.0 - sin_in * sin_in);
+    let wavelengths = vec3<f32>(650.0, 532.0, 450.0);
+    let s = sin(3.14159265 * path / wavelengths);
+    return 4.0 * s * s;
 }
 
 // How much brighter (or darker) the ripples' caustics make sunlit ground at
@@ -129,8 +169,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // for the pixel is left out and roughens the surface instead.
     let s = liquid_surface(in.world_xy, footprint);
     let carried = liquid_carried(in.shear);
-    let detail = liquid_carried_detail(in.world_xy, in.flow, in.drift, carried, t, footprint);
-    var n = liquid_onto(liquid_wave_normal(s, detail.xy), surface);
+    var detail = liquid_carried_detail(in.world_xy, in.flow, in.drift, carried, t, footprint);
+    let bubble = liquid_bubble(in.world_xy, t);
+    let relief = liquid_relief(in.world_xy, footprint);
+    // A film calms the finest ripples where it lies.
+    let film = liquid_film(in.world_xy, t, footprint);
+    detail = vec3<f32>(detail.xy * (1.0 - 0.75 * film.x), detail.z * (1.0 - film.x));
+    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + relief.xy), surface);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
@@ -148,7 +193,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         n = normalize(n + v * (0.05 - facing));
     }
     let r = liquid.params.x;
-    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + detail.z), 0.25), 1.0);
+    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + detail.z + relief.z), 0.25), 1.0);
 
     let refraction = liquid.params.y;
     let shore_softness = liquid.params.z;
@@ -194,17 +239,48 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if caustics > 0.0 && below > 0.0 {
         behind_colour *= liquid_caustics(seen, below, t, caustics, footprint);
     }
-    let scattered = liquid_matte(in.world_rel, surface, v, liquid.scatter.rgb, 1.0);
+    // The liquid's own light builds up with the depth seen into it, as its
+    // scattering does.
+    let scattered = liquid_matte(in.world_rel, surface, v, liquid.scatter.rgb, 1.0)
+        + liquid.emission.rgb * camera.exposure;
     let through = behind_colour * transmittance
         + scattered * (vec3<f32>(1.0) - transmittance);
 
     // What is not reflected is transmitted.
-    let fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    var n_scene = liquid_onto(liquid_wave_normal(s, detail.xy * 0.3), surface);
+    let f0 = liquid.film.w;
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy) * 0.3), surface);
     if under {
         n_scene = -n_scene;
     }
-    var colour = liquid_reflection(in.world_rel, n, n_scene, v, roughness, fresnel) + (1.0 - fresnel) * through;
+    var reflected = liquid_reflection(in.world_rel, n, n_scene, v, roughness, fresnel);
+    if film.x > 0.0 {
+        // Where its bands are too fine to see, the film still doubles what
+        // is reflected, white.
+        let banded = mix(vec3<f32>(2.0), liquid_film_colour(film.y, dot(n, v)), film.z);
+        reflected *= mix(vec3<f32>(1.0), banded, film.x);
+    }
+    var colour = reflected + (1.0 - fresnel) * through;
+
+    // Patches floating on top hide the liquid, except where a bubble breaks
+    // through them.
+    let cover = liquid_cover(in.world_xy, t, footprint) * (1.0 - bubble.z);
+    if cover > 0.0 {
+        let pieces = liquid_pieces(in.world_xy, liquid.foam.w, footprint);
+        let n_cover = liquid_onto(liquid_wave_normal(s, pieces.yz + relief.xy), surface);
+        // Mottled at two scales, and grained at a few centimetres, so a patch
+        // does not read as flat paint. Detail finer than the pixel averages
+        // to its middle value.
+        let cover_scale = max(liquid.cover_params.x, 0.01);
+        let grain_kept = liquid_detail_kept(0.03, footprint);
+        let grain = mix(0.5, liquid_noise(in.world_xy * 33.0), grain_kept);
+        let blotch_kept = liquid_detail_kept(cover_scale / 12.0, footprint);
+        let blotch = mix(0.5, liquid_noise(in.world_xy * (12.0 / cover_scale)), blotch_kept);
+        let mottle = (0.88 + 0.24 * liquid_noise(in.world_xy * (4.0 / cover_scale)))
+            * (0.88 + 0.24 * blotch) * (0.85 + 0.3 * grain) * pieces.x;
+        let cover_lit = liquid_matte(in.world_rel, n_cover, v, liquid.cover.rgb * mottle, liquid.cover_params.y);
+        colour = mix(colour, cover_lit, cover);
+    }
 
     // Foam: along the shore, close together at the waterline and thinning
     // out to none at `foam_depth`, and white water where the flow is fast.

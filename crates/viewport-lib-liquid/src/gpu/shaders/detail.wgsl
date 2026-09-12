@@ -45,6 +45,34 @@ fn liquid_gradient_noise(p: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(value, deriv);
 }
 
+// Slope of the still lumps at world `xy` (xy), and the slope variance of
+// the lumps too small for a pixel covering `footprint` world units (z). Each
+// layer is the folded noise `|n|`: rounded bulges with sharp creases where
+// the noise crosses zero.
+fn liquid_relief(xy: vec2<f32>, footprint: f32) -> vec3<f32> {
+    let scale = liquid.relief.x;
+    let strength = liquid.relief.y;
+    var out = vec3<f32>(0.0);
+    if strength <= 0.0 || scale <= 0.0 {
+        return out;
+    }
+    var size = scale;
+    var weight = 1.0;
+    var offset = vec2<f32>(0.0);
+    for (var i = 0u; i < 3u; i = i + 1u) {
+        let n = liquid_gradient_noise(xy / size + offset);
+        // The noise's slope is about 1 per cell; scaled to `strength`.
+        let slope = sign(n.x) * n.yz * (strength * weight);
+        let kept = liquid_detail_kept(size, footprint);
+        out += vec3<f32>(slope * kept, 0.0);
+        out.z += 0.5 * strength * strength * weight * weight * (1.0 - kept);
+        size *= 0.45;
+        weight *= 0.7;
+        offset += vec2<f32>(17.3, 9.1);
+    }
+    return out;
+}
+
 const LIQUID_DETAIL_LAYERS: u32 = 5u;
 
 // Slope of the fine ripples at world `xy` and time `t` (xy), and the slope
@@ -82,6 +110,188 @@ fn liquid_detail(xy: vec2<f32>, t: f32, footprint: f32) -> vec3<f32> {
         steep *= 0.8;
     }
     return out;
+}
+
+// The cells of a Voronoi pattern at `p`: the distance to the nearest edge
+// between cells, in cell units, zero on an edge and about a half at a cell's
+// middle (x), and two random values for the cell `p` is in (yz).
+fn liquid_voronoi(p: vec2<f32>) -> vec3<f32> {
+    let cell = vec2<i32>(floor(p));
+    let f = fract(p);
+    var nearest = vec2<f32>(0.0);
+    var nearest_cell = vec2<i32>(0);
+    var best = 8.0;
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            let g = vec2<i32>(x, y);
+            let r = vec2<f32>(g) + liquid_hash2(cell + g) - f;
+            let d = dot(r, r);
+            if d < best {
+                best = d;
+                nearest = r;
+                nearest_cell = g;
+            }
+        }
+    }
+    var edge = 8.0;
+    for (var y = -2; y <= 2; y = y + 1) {
+        for (var x = -2; x <= 2; x = x + 1) {
+            let g = nearest_cell + vec2<i32>(x, y);
+            let r = vec2<f32>(g) + liquid_hash2(cell + g) - f;
+            let between = r - nearest;
+            if dot(between, between) > 1.0e-5 {
+                edge = min(edge, dot(0.5 * (nearest + r), normalize(between)));
+            }
+        }
+    }
+    return vec3<f32>(edge, liquid_hash2(cell + nearest_cell + vec2<i32>(17, 29)));
+}
+
+fn liquid_cell_edge(p: vec2<f32>) -> f32 {
+    return liquid_voronoi(p).x;
+}
+
+// The pieces a cover is made of, at world `xy` for pieces of `size`: how
+// bright the cover is here (x), from dark in the gaps between pieces to each
+// piece's own shade, and a tilt to add to its slope (yz). Pieces too small
+// for a pixel covering `footprint` world units average to an even shade.
+fn liquid_pieces(xy: vec2<f32>, size: f32, footprint: f32) -> vec3<f32> {
+    // The average of the pattern below over a cell.
+    const MEAN: f32 = 0.8;
+    if size <= 0.0 {
+        return vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let kept = liquid_detail_kept(size, footprint);
+    if kept <= 0.0 {
+        return vec3<f32>(MEAN, 0.0, 0.0);
+    }
+    let cell = liquid_voronoi(xy / size);
+    let body = smoothstep(0.04, 0.12, cell.x);
+    let tone = mix(0.25, 0.85 + 0.3 * cell.y, body);
+    let tilt = (cell.yz - 0.5) * (0.4 * body * kept);
+    return vec3<f32>(mix(MEAN, tone, kept), tilt);
+}
+
+// How much of the surface the floating cover hides at world `xy`, from 0 to
+// 1. The cover is cells of a Voronoi pattern, bent out of shape, split again
+// by a finer pattern, and shrunk back from every edge: at high coverage the
+// cells meet as plates with a network of thin cracks between them, the fine
+// cracks thinner than the large ones; at low coverage they are separate mats,
+// broken up at their edges.
+fn liquid_cover(xy: vec2<f32>, t: f32, footprint: f32) -> f32 {
+    let coverage = liquid.cover.w;
+    if coverage <= 0.0 {
+        return 0.0;
+    }
+    let scale = max(liquid.cover_params.x, 0.01);
+    var p = (xy - liquid.detail.zw * (t * 0.3)) / scale;
+    p += (vec2<f32>(liquid_noise(p * 1.3), liquid_noise(p * 1.3 + vec2<f32>(7.1, 3.4))) - 0.5) * 0.5;
+    let pixel = footprint / scale;
+    // Finer warp, so cracks and edges wander rather than run straight; kept
+    // only while the pixel resolves it.
+    let wander = liquid_detail_kept(0.25, pixel);
+    p += (vec2<f32>(liquid_noise(p * 5.0 + vec2<f32>(2.2, 8.5)), liquid_noise(p * 5.0 + vec2<f32>(6.6, 1.9))) - 0.5) * 0.12 * wander;
+    // How far each cell is shrunk back from its edges. Squared, so the share
+    // of the surface covered follows `coverage` more closely.
+    let open = 1.0 - clamp(coverage, 0.0, 1.0);
+    let shrink = 0.5 * open * open;
+    // Finer cracks, thinner than the large ones, fade out where they are too
+    // thin for the pixel.
+    let fine = liquid_detail_kept(0.37 * 8.0 * shrink + 0.05, pixel);
+    let cracks = min(
+        liquid_cell_edge(p),
+        mix(1.0, liquid_cell_edge(p * 2.7 + vec2<f32>(4.3, 9.1)) / 2.7 + 0.6 * shrink, fine),
+    );
+    // Ragged edges at three scales, each kept only while the pixel resolves
+    // it. Raggedness is in proportion to how far the cells are shrunk, so it
+    // breaks up a wide gap's edge but only wiggles a thin crack.
+    let rag = min(1.0, shrink / 0.06);
+    var ragged = (liquid_noise(p * 4.0) - 0.5) * 0.12;
+    ragged += (liquid_noise(p * 13.0) - 0.5) * 0.07 * liquid_detail_kept(1.0 / 13.0, pixel);
+    ragged += (liquid_noise(p * 41.0) - 0.5) * 0.05 * liquid_detail_kept(1.0 / 41.0, pixel);
+    let inside_cracks = cracks + ragged * rag - shrink;
+
+    // Blotches: layered noise, cut where it falls below a level set by
+    // `coverage`. The noise sits mostly between 0.25 and 0.75.
+    // Drawn out along the drift, as gaps in floating weed open in lines down
+    // the wind.
+    let drift = liquid.detail.zw;
+    var b = p;
+    if dot(drift, drift) > 1.0e-8 {
+        let along = normalize(drift);
+        let across = vec2<f32>(-along.y, along.x);
+        b = along * (dot(p, along) / 2.5) + across * dot(p, across);
+    }
+    // The broad layer sets where holes gather; the finer layers give each hole
+    // its shape, so holes come as many small streaks rather than a few lakes.
+    var noise = liquid_noise(b * 0.9) * 0.3 + liquid_noise(b * 2.3 + vec2<f32>(1.7, 6.2)) * 0.2
+        + liquid_noise(b * 5.1 + vec2<f32>(8.4, 2.6)) * 0.3;
+    // Faded to its average, not to nothing, so distance does not open holes.
+    noise += mix(0.5, liquid_noise(b * 13.0 + vec2<f32>(5.5, 0.4)), liquid_detail_kept(1.0 / 13.0, pixel)) * 0.2;
+    let level = mix(0.75, 0.25, clamp(coverage, 0.0, 1.0));
+    let inside_blotches = (noise - level) * 0.5;
+
+    let breakup = clamp(liquid.cover_params.w, 0.0, 1.0);
+    let inside = mix(inside_cracks, inside_blotches, breakup);
+    let soft = 0.005 + 0.5 * pixel;
+    let solid = smoothstep(-soft, soft, inside);
+    // A fringe of separate specks along a wide gap's edge, as floating weed
+    // breaks up into clusters where it thins out. Specks too small for the
+    // pixel blend into the soft edge instead.
+    let fringe = 0.1 * max(rag, breakup);
+    let specks_kept = liquid_detail_kept(0.04, pixel);
+    if fringe > 0.0 && specks_kept > 0.0 {
+        let density = smoothstep(-fringe, fringe * 0.3, inside);
+        let speck = step(1.0 - density, liquid_noise(p * 25.0 + vec2<f32>(3.3, 5.7)));
+        return mix(solid, max(solid, speck), specks_kept);
+    }
+    return solid;
+}
+
+// A bubble at world `xy` and time `t`: the slope it adds to the surface (xy)
+// and how much of this point it covers (z). Each spot on a grid six bubbles
+// wide may hold one bubble per cycle of a few seconds, at a chance of the
+// bubble rate: it swells, then bursts into a ring that spreads and fades.
+fn liquid_bubble(xy: vec2<f32>, t: f32) -> vec3<f32> {
+    let rate = liquid.emission.w;
+    let size = liquid.cover_params.z;
+    if rate <= 0.0 || size <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let spacing = size * 6.0;
+    let cell = vec2<i32>(floor(xy / spacing));
+    let timing = liquid_hash2(cell + vec2<i32>(91, 37));
+    let period = 2.0 + 3.0 * timing.x;
+    let cycles = t / period + timing.y;
+    let cycle = i32(floor(cycles));
+    if liquid_hash2(cell + vec2<i32>(cycle * 7, cycle * 13)).x >= rate {
+        return vec3<f32>(0.0);
+    }
+    let phase = fract(cycles);
+    let place = liquid_hash2(cell + vec2<i32>(cycle * 5 + 3, cycle * 11 + 1));
+    let centre = (vec2<f32>(cell) + 0.3 + 0.4 * place) * spacing;
+    let d = xy - centre;
+    let dist = length(d);
+    const SWELL: f32 = 0.85;
+    if phase < SWELL {
+        // A dome, its radius growing as the bubble rises.
+        let radius = size * sqrt(phase / SWELL);
+        if dist >= radius {
+            return vec3<f32>(0.0);
+        }
+        let rise = sqrt(max(radius * radius - dist * dist, 1.0e-6));
+        let slope = -d / rise * 0.6;
+        let len = length(slope);
+        return vec3<f32>(slope * min(1.0, 3.0 / max(len, 1.0e-6)), 1.0 - smoothstep(0.8, 1.0, dist / radius));
+    }
+    // Burst: a ring spreading out and fading.
+    let after = (phase - SWELL) / (1.0 - SWELL);
+    // Kept inside the bubble's own spot, which reaches 1.8 sizes from it.
+    let ring = size * (1.0 + 0.4 * after);
+    let width = size * 0.3;
+    let x = (dist - ring) / width;
+    let bump = -2.0 * x * exp(-x * x) * 0.5 * (1.0 - after);
+    return vec3<f32>(d / max(dist, 1.0e-6) * bump, 0.0);
 }
 
 // How long a pattern is carried along the flow before it is sent back to

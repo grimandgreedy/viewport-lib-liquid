@@ -28,7 +28,7 @@ mod gpu;
 
 pub use item::LiquidItem;
 pub use kind::{Dynamics, LiquidKind};
-pub use look::{LiquidLook, SurfaceDetail};
+pub use look::{Bubbles, Cover, Film, LiquidLook, Relief, SurfaceDetail, glow};
 pub use surface::{LiquidSurface, Patch};
 pub use waves::{MAX_WAVES, SurfaceSample, Wave, WaveSet};
 

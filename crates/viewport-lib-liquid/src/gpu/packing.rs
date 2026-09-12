@@ -31,9 +31,21 @@ pub(crate) struct LiquidUniform {
     pub absorption: [f32; 4],
     /// Scatter colour; w is the caustics' strength.
     pub scatter: [f32; 4],
+    /// Foam colour; w is the size of the cover's pieces.
     pub foam: [f32; 4],
     /// Detail scale, strength, drift along X and Y.
     pub detail: [f32; 4],
+    /// Emission; w is the bubble rate.
+    pub emission: [f32; 4],
+    /// Cover colour; w is its coverage.
+    pub cover: [f32; 4],
+    /// Cover scale, cover roughness, bubble size, cover breakup.
+    pub cover_params: [f32; 4],
+    /// Relief scale and strength.
+    pub relief: [f32; 4],
+    /// A film's coverage, thickness in micrometres and patch size; w is the
+    /// reflectance looking straight down.
+    pub film: [f32; 4],
     pub waves: [GpuWave; MAX_WAVES],
 }
 
@@ -74,7 +86,7 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     let c = look.scatter_colour;
     u.scatter = [c[0], c[1], c[2], look.caustics];
     let f = look.foam_colour;
-    u.foam = [f[0], f[1], f[2], 0.0];
+    u.foam = [f[0], f[1], f[2], look.cover.piece];
     let detail = item.dynamics.apply_detail(look.detail);
     u.detail = [
         detail.scale,
@@ -82,6 +94,29 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         detail.drift.x,
         detail.drift.y,
     ];
+    let e = look.emission;
+    u.emission = [e[0], e[1], e[2], look.bubbles.rate];
+    let cover = look.cover;
+    u.cover = [
+        cover.colour[0],
+        cover.colour[1],
+        cover.colour[2],
+        cover.coverage,
+    ];
+    u.cover_params = [
+        cover.scale,
+        cover.roughness,
+        look.bubbles.size,
+        cover.breakup,
+    ];
+    let film = look.film;
+    u.film = [
+        film.coverage.clamp(0.0, 1.0),
+        film.thickness.max(0.0),
+        film.scale.max(0.01),
+        look.reflectance.clamp(0.0, 1.0),
+    ];
+    u.relief = [look.relief.scale, look.relief.strength, 0.0, 0.0];
     u
 }
 
@@ -98,10 +133,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Eight vec4 fields, then eight waves of two vec4 each.
+        // Thirteen vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            8 * 16 + MAX_WAVES * 32
+            13 * 16 + MAX_WAVES * 32
         );
     }
 
@@ -138,13 +173,31 @@ mod tests {
     #[test]
     fn kind_is_packed_with_its_dynamics() {
         let mut kind = crate::kind::LiquidKind::water();
+        kind.look.emission = crate::glow(1300.0, 6.0);
+        kind.look.bubbles.rate = 0.2;
+        kind.look.cover.coverage = 0.6;
+        kind.look.cover.piece = 0.03;
         kind.dynamics.amplitude = 0.12;
         kind.dynamics.speed = 0.2;
         kind.dynamics.viscosity = 0.85;
         let waves = WaveSet::new(0.0).with_wave(Wave::new(Vec2::X, 4.0, 0.2, 2.0));
         let u = pack(&item(waves).with_kind(kind), DVec3::ZERO);
         let look = kind.look;
+        assert_eq!(u.emission[..3], look.emission);
+        assert_eq!(u.emission[3], look.bubbles.rate);
+        assert_eq!(u.cover[..3], look.cover.colour);
+        assert_eq!(u.cover[3], look.cover.coverage);
+        assert_eq!(u.foam[3], look.cover.piece);
         assert_eq!(u.half_extent[2], look.rapids);
+        assert_eq!(
+            u.cover_params,
+            [
+                look.cover.scale,
+                look.cover.roughness,
+                look.bubbles.size,
+                look.cover.breakup
+            ]
+        );
         // The waves and fine ripples as the liquid carries them.
         assert_eq!(u.waves[0].dir_k_amp[3], 0.2 * kind.dynamics.amplitude);
         assert_eq!(u.waves[0].speed_steepness[0], 2.0 * kind.dynamics.speed);

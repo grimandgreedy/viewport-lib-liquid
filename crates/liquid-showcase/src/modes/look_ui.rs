@@ -1,9 +1,24 @@
-//! The look editor and its command-line options, shared by
+//! The look and dynamics editors and their command-line options, shared by
 //! every mode that draws a liquid item.
 
 use eframe::egui;
 use glam::Vec2;
-use viewport_lib_liquid::{LiquidLook, SurfaceDetail};
+use viewport_lib_liquid::{Bubbles, Cover, LiquidLook, Relief, SurfaceDetail, glow};
+
+/// What the look editor keeps between frames that the look itself does not
+/// hold.
+pub struct LookEditor {
+    /// Temperature of the glow, in kelvin; the look holds only its colour.
+    pub temperature: f32,
+}
+
+impl Default for LookEditor {
+    fn default() -> Self {
+        Self {
+            temperature: 1300.0,
+        }
+    }
+}
 
 pub fn number(key: &str, value: &str) -> Result<f32, String> {
     value
@@ -33,13 +48,30 @@ pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result
         "foam" => set(&mut look.foam_depth),
         "detail" => set(&mut look.detail.strength),
         "detail_scale" => set(&mut look.detail.scale),
+        "relief" => set(&mut look.relief.strength),
+        "relief_scale" => set(&mut look.relief.scale),
+        "coverage" => set(&mut look.cover.coverage),
+        "breakup" => set(&mut look.cover.breakup),
+        "piece" => set(&mut look.cover.piece),
+        "bubbles" => set(&mut look.bubbles.rate),
+        "reflectance" => set(&mut look.reflectance),
+        "film" => set(&mut look.film.coverage),
+        "film_thickness" => set(&mut look.film.thickness),
+        "film_scale" => set(&mut look.film.scale),
         "absorption" => triple(key, value).map(|v| look.absorption = v),
         "scatter" => triple(key, value).map(|v| look.scatter_colour = v),
+        "glow" => (|| {
+            let (t, s) = value
+                .split_once(',')
+                .ok_or("glow takes <kelvin>,<strength>")?;
+            look.emission = glow(number(key, t)?, number(key, s)?);
+            Ok(())
+        })(),
         _ => return None,
     })
 }
 
-pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
+pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEditor) {
     ui.label("Optics");
     ui.horizontal(|ui| {
         ui.label("absorption per metre");
@@ -64,6 +96,7 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
     );
     ui.add(egui::Slider::new(&mut look.refraction, 0.0..=3.0).text("refraction"));
     ui.add(egui::Slider::new(&mut look.shore_softness, 0.0..=1.0).text("shore softness"));
+    glow_editor(ui, look, editor);
     ui.separator();
 
     ui.label("Shore foam");
@@ -74,7 +107,69 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook) {
     ui.add(egui::Slider::new(&mut look.foam_depth, 0.0..=1.0).text("depth"));
     ui.separator();
 
+    cover_editor(ui, &mut look.cover);
+    bubbles_editor(ui, &mut look.bubbles);
+    ui.separator();
+    ui.add(egui::Slider::new(&mut look.reflectance, 0.0..=1.0).text("reflectance"));
+    ui.label("Film");
+    ui.add(egui::Slider::new(&mut look.film.coverage, 0.0..=1.0).text("coverage"));
+    ui.add(egui::Slider::new(&mut look.film.thickness, 0.05..=2.0).text("thickness um"));
+    ui.add(egui::Slider::new(&mut look.film.scale, 0.5..=20.0).text("patch size"));
+    ui.separator();
     detail_editor(ui, &mut look.detail);
+    relief_editor(ui, &mut look.relief);
+}
+
+fn glow_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEditor) {
+    let mut strength = look.emission.iter().cloned().fold(0.0, f32::max);
+    let hot = ui
+        .add(
+            egui::Slider::new(&mut editor.temperature, 700.0..=3000.0).text("glow temperature (K)"),
+        )
+        .changed();
+    let bright = ui
+        .add(egui::Slider::new(&mut strength, 0.0..=12.0).text("glow strength"))
+        .changed();
+    if hot || bright {
+        look.emission = glow(editor.temperature, strength);
+    }
+}
+
+fn cover_editor(ui: &mut egui::Ui, cover: &mut Cover) {
+    ui.label("Cover (scum, crust)");
+    ui.horizontal(|ui| {
+        ui.label("colour");
+        ui.color_edit_button_rgb(&mut cover.colour);
+    });
+    ui.add(egui::Slider::new(&mut cover.coverage, 0.0..=1.0).text("coverage"));
+    ui.add(
+        egui::Slider::new(&mut cover.scale, 0.1..=5.0)
+            .logarithmic(true)
+            .text("patch size"),
+    );
+    ui.add(egui::Slider::new(&mut cover.roughness, 0.05..=1.0).text("roughness"));
+    ui.add(egui::Slider::new(&mut cover.breakup, 0.0..=1.0).text("breakup (cracks to blotches)"));
+    ui.add(egui::Slider::new(&mut cover.piece, 0.0..=0.1).text("piece size (0: a sheet)"));
+}
+
+fn bubbles_editor(ui: &mut egui::Ui, bubbles: &mut Bubbles) {
+    ui.label("Bubbles");
+    ui.add(egui::Slider::new(&mut bubbles.rate, 0.0..=1.0).text("rate"));
+    ui.add(
+        egui::Slider::new(&mut bubbles.size, 0.01..=0.3)
+            .logarithmic(true)
+            .text("size"),
+    );
+}
+
+fn relief_editor(ui: &mut egui::Ui, relief: &mut Relief) {
+    ui.label("Lumps");
+    ui.add(
+        egui::Slider::new(&mut relief.scale, 0.05..=2.0)
+            .logarithmic(true)
+            .text("largest size"),
+    );
+    ui.add(egui::Slider::new(&mut relief.strength, 0.0..=1.0).text("strength"));
 }
 
 fn detail_editor(ui: &mut egui::Ui, detail: &mut SurfaceDetail) {

@@ -2,12 +2,13 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use viewport_lib::Severity;
+use glam::DVec3;
 use viewport_lib::gpu;
 use viewport_lib::plugin_api::{
     EncoderScope, EncoderScopeContext, ItemCollections, ItemFrameContext, ItemTypePlugin,
-    PluginItem, PluginResources, depth,
+    LightContext, PluginItem, PluginResources, depth,
 };
+use viewport_lib::{Candela, Colour, LightSource, Severity};
 
 use super::grid::{GeometryCache, GeometryKey};
 use super::packing::pack;
@@ -24,6 +25,36 @@ impl PluginItem for LiquidItem {
         &self.settings
     }
 }
+
+/// The light a glowing liquid casts on what is around it: a soft point light
+/// a little above the middle of its surface, as bright as the glow that shows
+/// between its cover, reaching a few times the body's size. `None` for a
+/// liquid that does not glow.
+fn glow_light(item: &LiquidItem) -> Option<LightSource> {
+    let [r, g, b] = item.look.emission;
+    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if luminance <= 0.0 {
+        return None;
+    }
+    let (centre, half) = item.surface.bounds();
+    let size = half.max_element();
+    let showing = 1.0 - item.look.cover.coverage.clamp(0.0, 1.0);
+    // The glow seen from above, through the gaps in the cover, over a surface
+    // that is mostly liquid.
+    let area = 4.0 * half.x * half.y * 0.6;
+    let intensity = luminance * area * (0.25 + 0.75 * showing) * GLOW_LIGHT_SCALE;
+    let peak = r.max(g).max(b);
+    let rest = match &item.surface {
+        LiquidSurface::Patch(_) => item.waves.level as f64,
+    };
+    let position = DVec3::new(centre.x, centre.y, rest + 0.4 * size as f64);
+    let mut light = LightSource::point_candela(position, Candela(intensity), 4.0 * size, size);
+    light.colour = Colour::linear_rgb(r / peak, g / peak, b / peak);
+    Some(light)
+}
+
+/// Candela per unit of luminance and square world unit of glowing surface.
+const GLOW_LIGHT_SCALE: f32 = 3.0;
 
 /// One surface to draw this frame.
 struct Draw {
@@ -197,6 +228,19 @@ impl ItemTypePlugin for LiquidPlugin {
         Vec::new()
     }
 
+    fn contribute_lights(
+        &self,
+        items: &ItemCollections<'_>,
+        _ctx: &LightContext<'_>,
+    ) -> Vec<LightSource> {
+        items
+            .of::<LiquidItem>()
+            .iter()
+            .filter(|item| !item.settings.hidden)
+            .filter_map(glow_light)
+            .collect()
+    }
+
     fn encoder_scopes(&self) -> &[EncoderScope] {
         // After the opaque scene and before the depth-read and transparent
         // passes, where soft and see-through particles draw.
@@ -226,5 +270,55 @@ impl ItemTypePlugin for LiquidPlugin {
     fn resident_bytes(&self) -> u64 {
         let slots = self.slots.iter().map(|s| s.buffer.size()).sum::<u64>();
         self.geometry.bytes() + self.targets.bytes() + slots
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::LiquidKind;
+    use crate::waves::WaveSet;
+    use glam::{DVec2, Vec2};
+    use viewport_lib::LightKind;
+
+    fn item(kind: LiquidKind) -> LiquidItem {
+        LiquidItem::patch(DVec2::new(10.0, -4.0), Vec2::splat(3.0), WaveSet::new(-0.5))
+            .with_kind(kind)
+    }
+
+    /// Water given a hot glow and a part cover, as a molten liquid has.
+    fn glowing() -> LiquidKind {
+        let mut kind = LiquidKind::water();
+        kind.look.emission = crate::glow(1300.0, 6.0);
+        kind.look.cover.coverage = 0.5;
+        kind
+    }
+
+    #[test]
+    fn only_a_glowing_liquid_casts_light() {
+        assert!(glow_light(&item(LiquidKind::water())).is_none());
+        let light = glow_light(&item(glowing())).expect("it glows");
+        let LightKind::Point {
+            position, range, ..
+        } = light.kind
+        else {
+            panic!("a point light");
+        };
+        assert_eq!((position.x, position.y), (10.0, -4.0));
+        assert!(position.z > -0.5);
+        assert!(range > 3.0);
+        assert!(light.intensity > 0.0);
+    }
+
+    #[test]
+    fn cover_dims_the_light() {
+        let open = glowing();
+        let mut crusted = open;
+        crusted.look.cover.coverage = 1.0;
+        let mut bare = open;
+        bare.look.cover.coverage = 0.0;
+        let bright = glow_light(&item(bare)).unwrap().intensity;
+        let dim = glow_light(&item(crusted)).unwrap().intensity;
+        assert!(dim < bright * 0.5);
     }
 }

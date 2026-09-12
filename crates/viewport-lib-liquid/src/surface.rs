@@ -11,6 +11,15 @@ pub enum LiquidSurface {
     Patch(Patch),
 }
 
+impl LiquidSurface {
+    /// The middle and half size of the surface in world XY.
+    pub fn bounds(&self) -> (DVec2, Vec2) {
+        match self {
+            LiquidSurface::Patch(patch) => (patch.centre, patch.half_extent),
+        }
+    }
+}
+
 impl From<Patch> for LiquidSurface {
     fn from(patch: Patch) -> Self {
         LiquidSurface::Patch(patch)

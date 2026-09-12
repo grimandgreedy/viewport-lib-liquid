@@ -18,10 +18,21 @@ struct Liquid {
     absorption: vec4<f32>,
     // Scatter colour; w is the caustics' strength.
     scatter: vec4<f32>,
-    // Foam colour.
+    // Foam colour; w is the size of the cover's pieces.
     foam: vec4<f32>,
     // Fine detail scale, strength, drift along X and Y.
     detail: vec4<f32>,
+    // Emission; w is the bubble rate.
+    emission: vec4<f32>,
+    // Cover colour; w is its coverage.
+    cover: vec4<f32>,
+    // Cover scale, cover roughness, bubble size, cover breakup.
+    cover_params: vec4<f32>,
+    // Relief scale and strength.
+    relief: vec4<f32>,
+    // A film's coverage, thickness in micrometres and patch size; w is the
+    // reflectance looking straight down.
+    film: vec4<f32>,
     waves: array<LiquidWave, LIQUID_MAX_WAVES>,
 };
 

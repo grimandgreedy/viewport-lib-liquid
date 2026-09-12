@@ -8,7 +8,7 @@ use glam::{DVec2, Vec2};
 use viewport_lib::FrameData;
 use viewport_lib_liquid::{LiquidItem, LiquidLook, Patch, WaveSet};
 
-use super::look_ui;
+use super::look_ui::{self, LookEditor};
 use super::wave_ui;
 use crate::stage::WATER_HALF_EXTENT;
 
@@ -17,6 +17,7 @@ const CELLS: u32 = 256;
 pub struct Lake {
     pub set: WaveSet,
     pub look: LiquidLook,
+    editor: LookEditor,
 }
 
 impl Default for Lake {
@@ -24,6 +25,7 @@ impl Default for Lake {
         Self {
             set: wave_ui::calm(),
             look: LiquidLook::WATER,
+            editor: LookEditor::default(),
         }
     }
 }
@@ -59,7 +61,7 @@ impl Lake {
         if ui.button("Reset look").clicked() {
             self.look = LiquidLook::WATER;
         }
-        look_ui::look_editor(ui, &mut self.look);
+        look_ui::look_editor(ui, &mut self.look, &mut self.editor);
         ui.separator();
 
         wave_ui::editor(ui, &mut self.set);
