@@ -15,9 +15,10 @@
 //! the data types and the CPU queries.
 //!
 //! A body's surface is a [`Patch`]: a still lake or pool, moved by its waves.
-//! How it looks is its [`LiquidLook`].
+//! How it looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
 
 mod item;
+mod kind;
 mod look;
 mod surface;
 pub mod waves;
@@ -26,6 +27,7 @@ pub mod waves;
 mod gpu;
 
 pub use item::LiquidItem;
+pub use kind::{Dynamics, LiquidKind};
 pub use look::{LiquidLook, SurfaceDetail};
 pub use surface::{LiquidSurface, Patch};
 pub use waves::{MAX_WAVES, SurfaceSample, Wave, WaveSet};

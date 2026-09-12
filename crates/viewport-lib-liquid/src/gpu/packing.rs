@@ -55,7 +55,8 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         item.time,
     ];
     let mut count = 0;
-    for (slot, w) in u.waves.iter_mut().zip(item.waves.active()) {
+    let waves = item.moving_waves();
+    for (slot, w) in u.waves.iter_mut().zip(waves.active()) {
         slot.dir_k_amp = [w.direction.x, w.direction.y, w.wavenumber, w.amplitude];
         slot.speed_steepness = [w.speed, w.steepness, 0.0, 0.0];
         count += 1;
@@ -74,7 +75,7 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     u.scatter = [c[0], c[1], c[2], look.caustics];
     let f = look.foam_colour;
     u.foam = [f[0], f[1], f[2], 0.0];
-    let detail = look.detail;
+    let detail = item.dynamics.apply_detail(look.detail);
     u.detail = [
         detail.scale,
         detail.strength,
@@ -132,6 +133,23 @@ mod tests {
         assert_eq!(&u.foam[..3], &look.foam_colour);
         assert_eq!(u.detail[..2], [look.detail.scale, look.detail.strength]);
         assert_eq!(u.detail[2..], look.detail.drift.to_array());
+    }
+
+    #[test]
+    fn kind_is_packed_with_its_dynamics() {
+        let mut kind = crate::kind::LiquidKind::water();
+        kind.dynamics.amplitude = 0.12;
+        kind.dynamics.speed = 0.2;
+        kind.dynamics.viscosity = 0.85;
+        let waves = WaveSet::new(0.0).with_wave(Wave::new(Vec2::X, 4.0, 0.2, 2.0));
+        let u = pack(&item(waves).with_kind(kind), DVec3::ZERO);
+        let look = kind.look;
+        assert_eq!(u.half_extent[2], look.rapids);
+        // The waves and fine ripples as the liquid carries them.
+        assert_eq!(u.waves[0].dir_k_amp[3], 0.2 * kind.dynamics.amplitude);
+        assert_eq!(u.waves[0].speed_steepness[0], 2.0 * kind.dynamics.speed);
+        let detail = kind.dynamics.apply_detail(look.detail);
+        assert_eq!(u.detail[1], detail.strength);
     }
 
     #[test]

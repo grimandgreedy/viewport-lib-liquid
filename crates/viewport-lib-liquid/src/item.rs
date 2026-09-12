@@ -3,6 +3,7 @@
 use glam::{DVec2, Vec2, Vec3};
 use viewport_lib_types::material::ItemSettings;
 
+use crate::kind::{Dynamics, LiquidKind};
 use crate::look::LiquidLook;
 use crate::surface::{LiquidSurface, Patch};
 use crate::waves::{SurfaceSample, WaveSet};
@@ -12,9 +13,11 @@ use crate::waves::{SurfaceSample, WaveSet};
 pub struct LiquidItem {
     pub settings: ItemSettings,
     pub surface: LiquidSurface,
-    /// The waves, and the rest level they move about.
+    /// The waves, and the rest level they move about, before `dynamics`
+    /// scales them.
     pub waves: WaveSet,
     pub look: LiquidLook,
+    pub dynamics: Dynamics,
     /// Scene time in seconds that the waves are drawn at. Pass the same time
     /// to the CPU queries so they answer for the surface on screen.
     pub time: f32,
@@ -27,6 +30,7 @@ impl LiquidItem {
             surface,
             waves,
             look: LiquidLook::default(),
+            dynamics: Dynamics::default(),
             time: 0.0,
         }
     }
@@ -41,9 +45,20 @@ impl LiquidItem {
         self
     }
 
+    pub fn with_kind(mut self, kind: LiquidKind) -> Self {
+        self.look = kind.look;
+        self.dynamics = kind.dynamics;
+        self
+    }
+
     pub fn at_time(mut self, time: f32) -> Self {
         self.time = time;
         self
+    }
+
+    /// The waves as drawn: `waves` scaled by `dynamics`.
+    pub fn moving_waves(&self) -> WaveSet {
+        self.dynamics.apply(&self.waves)
     }
 
     /// The surface as drawn at world `xy`, at the item's time, or `None` where
@@ -54,7 +69,7 @@ impl LiquidItem {
 
     /// The surface from the waves.
     fn wave_surface_at(&self, xy: Vec2) -> Option<SurfaceSample> {
-        let waves = &self.waves;
+        let waves = self.moving_waves();
         match &self.surface {
             LiquidSurface::Patch(patch) => {
                 let rest = waves.rest_at(xy, self.time);
