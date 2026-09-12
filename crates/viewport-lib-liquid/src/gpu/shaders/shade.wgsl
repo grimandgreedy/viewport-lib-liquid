@@ -55,9 +55,15 @@ fn liquid_reflection(
         // A ray reflected below the horizon would meet the water again, not
         // the ground of the environment map: keep it just above.
         var r = reflect(-v, n);
+        let rise = r.z;
         r = normalize(vec3<f32>(r.xy, max(r.z, 0.03)));
         let n_env = normalize(v + r);
         environment = viewport_ibl_ambient(n_env, v, zero, 0.0, r_aa, vec3<f32>(liquid.film.w), 1.0);
+        // The environment is open sky down to the horizon, where a real one
+        // has banks, trees and hills. Darken what is reflected from just above
+        // the horizon, where those would stand, by the horizon shade.
+        let blocked = liquid.half_extent.w * (1.0 - smoothstep(0.0, 0.14, rise));
+        environment *= 1.0 - blocked;
     }
 
     let strength = liquid.absorption.w;
@@ -186,11 +192,25 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if under {
         n = -n;
     }
-    // Detail can tilt the normal past the edge of what the eye sees; tilt it
-    // back so it faces the eye a little.
+    // Ripples tilted away from the eye are partly hidden behind the ones in
+    // front of them, more so the more they turn away and the lower the eye.
+    // A pixel sees the faces turned towards it, so a normal turned away is
+    // eased back towards the waves' own surface, in proportion to how far.
+    // Left as it is, it reflects the bright sky near the horizon at a
+    // grazing angle, and low views fill with glare.
+    var n_waves = liquid_onto(liquid_wave_normal(s, vec2<f32>(0.0)), surface);
+    if under {
+        n_waves = -n_waves;
+    }
+    let facing_waves = max(dot(n_waves, v), 0.05);
     let facing = dot(n, v);
-    if facing < 0.05 {
-        n = normalize(n + v * (0.05 - facing));
+    if facing < facing_waves {
+        n = normalize(mix(n_waves, n, clamp(facing / facing_waves, 0.0, 1.0)));
+    }
+    // Then never past the edge of what the eye sees.
+    let facing_now = dot(n, v);
+    if facing_now < 0.05 {
+        n = normalize(n + v * (0.05 - facing_now));
     }
     let r = liquid.params.x;
     let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + detail.z + relief.z), 0.25), 1.0);

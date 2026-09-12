@@ -46,7 +46,7 @@ pub fn swell() -> WaveSet {
 
 /// Preset buttons, the rest level and one block of sliders per wave.
 pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Preset:");
         if ui.button("Still").clicked() {
             *set = still();
@@ -67,7 +67,7 @@ pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
     let mut remove = None;
     for (i, w) in set.waves.iter_mut().enumerate() {
         ui.push_id(i, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(format!("Wave {}", i + 1));
                 if ui.small_button("remove").clicked() {
                     remove = Some(i);

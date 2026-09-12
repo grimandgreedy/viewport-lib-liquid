@@ -10,7 +10,7 @@ struct Liquid {
     // The same place in world XY, for the wave phase; z is the wave count.
     centre_abs: vec4<f32>,
     // Scale on vertex XY (a patch's half size); z is the flow speed white
-    // water forms at.
+    // water forms at, w the horizon shade.
     half_extent: vec4<f32>,
     // Roughness, refraction, shore softness, foam depth.
     params: vec4<f32>,

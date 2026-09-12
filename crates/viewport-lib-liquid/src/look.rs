@@ -30,6 +30,13 @@ pub struct LiquidLook {
     /// How much of the scene on screen the surface reflects, from 0 (only the
     /// environment) to 1. Off screen, the environment is reflected instead.
     pub scene_reflection: f32,
+    /// How much of the sky just above the horizon the reflection treats as
+    /// hidden, from 0 (an open horizon, as at sea) to 1. The environment is
+    /// open sky all the way down, where most real horizons have banks, trees
+    /// and hills; without this, low views of the water reflect the brightest
+    /// part of the sky. The shade fades out over the first 8 degrees above
+    /// the horizon.
+    pub horizon_shade: f32,
     /// How strongly the surface bends the view of the scene behind it.
     pub refraction: f32,
     /// Depth over which the surface fades in where it meets the shore, in
@@ -217,6 +224,7 @@ impl LiquidLook {
         caustics: 0.6,
         roughness: 0.06,
         scene_reflection: 1.0,
+        horizon_shade: 0.5,
         refraction: 0.6,
         shore_softness: 0.12,
         foam_colour: [0.75, 0.78, 0.78],

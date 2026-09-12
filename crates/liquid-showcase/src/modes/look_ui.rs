@@ -44,6 +44,7 @@ pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result
         "caustics" => set(&mut look.caustics),
         "roughness" => set(&mut look.roughness),
         "reflection" => set(&mut look.scene_reflection),
+        "horizon" => set(&mut look.horizon_shade),
         "refraction" => set(&mut look.refraction),
         "foam" => set(&mut look.foam_depth),
         "detail" => set(&mut look.detail.strength),
@@ -73,7 +74,7 @@ pub fn configure(look: &mut LiquidLook, key: &str, value: &str) -> Option<Result
 
 pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEditor) {
     ui.label("Optics");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("absorption per metre");
         for (c, label) in look.absorption.iter_mut().zip(["r", "g", "b"]) {
             ui.add(
@@ -84,23 +85,21 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEd
             );
         }
     });
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("scatter colour");
         ui.color_edit_button_rgb(&mut look.scatter_colour);
     });
     ui.add(egui::Slider::new(&mut look.caustics, 0.0..=1.0).text("caustics"));
     ui.add(egui::Slider::new(&mut look.roughness, 0.02..=1.0).text("roughness"));
-    ui.add(
-        egui::Slider::new(&mut look.scene_reflection, 0.0..=1.0)
-            .text("scene reflection (0: sky only)"),
-    );
+    ui.add(egui::Slider::new(&mut look.scene_reflection, 0.0..=1.0).text("scene reflection"));
+    ui.add(egui::Slider::new(&mut look.horizon_shade, 0.0..=1.0).text("horizon shade"));
     ui.add(egui::Slider::new(&mut look.refraction, 0.0..=3.0).text("refraction"));
     ui.add(egui::Slider::new(&mut look.shore_softness, 0.0..=1.0).text("shore softness"));
     glow_editor(ui, look, editor);
     ui.separator();
 
     ui.label("Shore foam");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("colour");
         ui.color_edit_button_rgb(&mut look.foam_colour);
     });
@@ -123,9 +122,7 @@ pub fn look_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEd
 fn glow_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEditor) {
     let mut strength = look.emission.iter().cloned().fold(0.0, f32::max);
     let hot = ui
-        .add(
-            egui::Slider::new(&mut editor.temperature, 700.0..=3000.0).text("glow temperature (K)"),
-        )
+        .add(egui::Slider::new(&mut editor.temperature, 700.0..=3000.0).text("glow K"))
         .changed();
     let bright = ui
         .add(egui::Slider::new(&mut strength, 0.0..=12.0).text("glow strength"))
@@ -137,7 +134,7 @@ fn glow_editor(ui: &mut egui::Ui, look: &mut LiquidLook, editor: &mut LookEditor
 
 fn cover_editor(ui: &mut egui::Ui, cover: &mut Cover) {
     ui.label("Cover (scum, crust)");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("colour");
         ui.color_edit_button_rgb(&mut cover.colour);
     });
@@ -148,8 +145,8 @@ fn cover_editor(ui: &mut egui::Ui, cover: &mut Cover) {
             .text("patch size"),
     );
     ui.add(egui::Slider::new(&mut cover.roughness, 0.05..=1.0).text("roughness"));
-    ui.add(egui::Slider::new(&mut cover.breakup, 0.0..=1.0).text("breakup (cracks to blotches)"));
-    ui.add(egui::Slider::new(&mut cover.piece, 0.0..=0.1).text("piece size (0: a sheet)"));
+    ui.add(egui::Slider::new(&mut cover.breakup, 0.0..=1.0).text("breakup"));
+    ui.add(egui::Slider::new(&mut cover.piece, 0.0..=0.1).text("piece size"));
 }
 
 fn bubbles_editor(ui: &mut egui::Ui, bubbles: &mut Bubbles) {

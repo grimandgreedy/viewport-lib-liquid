@@ -57,14 +57,17 @@ fn ground_mesh() -> MeshData {
     mesh
 }
 
-/// A sky from a deep zenith to a pale horizon, with darker ground below, as an
-/// equirectangular HDR image.
+/// A plain sky from a deep zenith to a paler horizon, with darker ground
+/// below, as an equirectangular HDR image. It is kept dimmer than sunlit ground, as a
+/// clear sky is: sunlit sand is about twice as bright as the sky near the
+/// horizon. A sky brighter than that turns every reflection in the water into
+/// glare.
 fn sky_pixels() -> (Vec<f32>, u32, u32) {
     const W: u32 = 64;
     const H: u32 = 32;
-    let zenith = [0.1, 0.27, 0.8];
-    let horizon = [0.62, 0.74, 0.92];
-    let below = [0.22, 0.2, 0.17];
+    let zenith = [0.04, 0.12, 0.42];
+    let horizon = [0.25, 0.33, 0.47];
+    let below = [0.11, 0.1, 0.085];
     let mut px = Vec::with_capacity((W * H * 4) as usize);
     for y in 0..H {
         // 0 at the top row, 1 at the bottom; the horizon sits at 0.5.
@@ -88,12 +91,17 @@ pub fn sun_direction() -> Vec3 {
     Vec3::new(-0.45, 0.3, 0.55).normalize()
 }
 
+/// The sun's strength, against the renderer's default key light: strong
+/// enough that sunlit ground outshines the sky.
+const SUN_STRENGTH: f32 = 1.6;
+
 fn lighting() -> LightingSettings {
     let mut ls = LightingSettings::default();
     let mut sun = LightSource::default();
     sun.kind = LightKind::Directional {
         direction: sun_direction().to_array(),
     };
+    sun.intensity *= SUN_STRENGTH;
     ls.lights = vec![sun];
     ls.shadows.enabled = true;
     ls.shadows.cascade_count = 3;

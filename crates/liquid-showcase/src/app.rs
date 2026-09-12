@@ -48,6 +48,9 @@ struct Target {
     id: egui::TextureId,
 }
 
+/// The side panel's starting width, in points. It can be dragged wider.
+const SIDEBAR_WIDTH: f32 = 260.0;
+
 struct App {
     instance: ViewportInstance,
     orbit: OrbitCameraController,
@@ -102,9 +105,14 @@ impl eframe::App for App {
         });
 
         egui::SidePanel::left("controls")
-            .default_width(280.0)
+            .resizable(true)
+            .default_width(SIDEBAR_WIDTH)
+            .width_range(200.0..=420.0)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                // Sliders sized to the panel, so a slider and its label fit
+                // on a line; button rows and text wrap to the width.
+                ui.spacing_mut().slider_width = (ui.available_width() * 0.45).max(80.0);
+                ui.horizontal_wrapped(|ui| {
                     let label = if self.clock.playing { "Pause" } else { "Play" };
                     if ui.button(label).clicked() {
                         self.clock.playing = !self.clock.playing;
