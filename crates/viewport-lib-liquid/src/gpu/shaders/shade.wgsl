@@ -96,10 +96,25 @@ fn liquid_caustics(seen: vec3<f32>, below: f32, t: f32, strength: f32, footprint
     return mix(1.0, 0.65 + 1.2 * lines, strength * focus * sun);
 }
 
+// `n`, a normal about straight up, turned to lie about the surface's own
+// normal `surface` instead, by the turn that takes straight up to it, so
+// detail on a sloping surface tilts about its slope as it would about level
+// liquid.
+fn liquid_onto(n: vec3<f32>, surface: vec3<f32>) -> vec3<f32> {
+    let c = surface.z;
+    if c > 0.9999 {
+        return n;
+    }
+    let axis = normalize(vec3<f32>(-surface.y, surface.x, 0.0));
+    let s = sqrt(max(1.0 - c * c, 0.0));
+    return n * c + cross(axis, n) * s + axis * dot(axis, n) * (1.0 - c);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // World units this pixel covers, taken before any pixel is discarded.
     let footprint = max(length(dpdx(in.world_rel)), length(dpdy(in.world_rel)));
+    let shear = in.shear;
     let pixel = in.clip.xy;
     let d_behind = scene_depth_at(pixel);
     // Hidden behind something the opaque scene drew.
@@ -107,20 +122,22 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
     let t = liquid.centre_rel.w;
+    let surface = normalize(in.normal);
 
     // The normal comes from the waves and ripples at the pixel rather than the
     // vertices, so detail finer than a grid cell still shades. Detail too fine
     // for the pixel is left out and roughens the surface instead.
     let s = liquid_surface(in.world_xy, footprint);
-    let detail = liquid_detail(in.world_xy, t, footprint);
-    var n = liquid_wave_normal(s, detail.xy);
+    let carried = liquid_carried(in.shear);
+    let detail = liquid_carried_detail(in.world_xy, in.flow, in.drift, carried, t, footprint);
+    var n = liquid_onto(liquid_wave_normal(s, detail.xy), surface);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
-    // taken from the rest level rather than the triangle's facing, because
-    // the back of a wave seen at a grazing angle is still the top of the
-    // water.
-    let under = to_eye.z < 0.0;
+    // taken from the surface before the waves rather than the triangle's
+    // facing, because the back of a wave seen at a grazing angle is still
+    // the top of the water.
+    let under = dot(to_eye, surface) < 0.0;
     if under {
         n = -n;
     }
@@ -177,34 +194,59 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if caustics > 0.0 && below > 0.0 {
         behind_colour *= liquid_caustics(seen, below, t, caustics, footprint);
     }
-    let scattered = liquid_matte(in.world_rel, vec3<f32>(0.0, 0.0, 1.0), v, liquid.scatter.rgb, 1.0);
+    let scattered = liquid_matte(in.world_rel, surface, v, liquid.scatter.rgb, 1.0);
     let through = behind_colour * transmittance
         + scattered * (vec3<f32>(1.0) - transmittance);
 
     // What is not reflected is transmitted.
     let fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    var n_scene = liquid_wave_normal(s, detail.xy * 0.3);
+    var n_scene = liquid_onto(liquid_wave_normal(s, detail.xy * 0.3), surface);
     if under {
         n_scene = -n_scene;
     }
     var colour = liquid_reflection(in.world_rel, n, n_scene, v, roughness, fresnel) + (1.0 - fresnel) * through;
 
-    // Foam along the shore: patches and streaks that drift with the ripples,
-    // close together at the waterline and thinning out to none at
-    // `foam_depth`.
-    if foam_depth > 0.0 {
-        let p = in.world_xy - liquid.detail.zw * (t * 0.5);
-        let fine = liquid_noise(p * 5.3 + vec2<f32>(3.1, 7.7)) * 0.6
-            + liquid_noise(p * 13.0 + vec2<f32>(1.3, 2.9)) * 0.4;
-        let pattern = liquid_noise(p * 1.7) * 0.55 + fine * 0.45;
-        let band = 1.0 - smoothstep(0.0, foam_depth, depth);
+    // Foam: along the shore, close together at the waterline and thinning
+    // out to none at `foam_depth`, and white water where the flow is fast.
+    // Both drift with the fine ripples, or are carried along by the flow.
+    let shore = select(0.0, 1.0 - smoothstep(0.0, foam_depth, depth), foam_depth > 0.0)
+        * smoothstep(0.03, 0.2, agitation);
+    // White water where the flow is fast, and sooner where it is also
+    // turning or changing speed sharply.
+    let rapids = liquid.half_extent.z;
+    let speed = length(in.flow);
+    let broken = smoothstep(0.6, 2.0, shear) * smoothstep(0.4 * rapids, rapids, speed);
+    let white = select(0.0, max(smoothstep(rapids, 2.0 * rapids, speed), broken), rapids > 0.0);
+    let band = max(shore, white);
+    if band > 0.0 {
+        // Where the flow is smooth the foam rides it; where it turns sharply
+        // it is carried a shorter way at a time, and where it turns sharpest
+        // it churns as it drifts, rather than being drawn out along the swirl.
+        var pattern: vec2<f32>;
+        if carried.x >= 1.0 {
+            pattern = liquid_flowing_foam(in.world_xy, in.flow, LIQUID_FLOW_PERIOD, t);
+        } else {
+            // Blended as the ripples are (`liquid_carried_detail`).
+            let w = vec3<f32>(carried, max(1.0 - carried.x - carried.y, 0.0));
+            var blend = vec2<f32>(0.0);
+            if w.z > 0.0 {
+                blend += liquid_churning_foam(in.world_xy, in.drift, t) * w.z;
+            }
+            if w.x > 0.0 {
+                blend += liquid_flowing_foam(in.world_xy, in.flow, LIQUID_FLOW_PERIOD, t) * w.x;
+            }
+            if w.y > 0.0 {
+                blend += liquid_flowing_foam(in.world_xy + vec2<f32>(-23.1, 5.7), in.flow, LIQUID_QUICK_PERIOD, t) * w.y;
+            }
+            // Spread back out about the middle so the foam keeps its patches.
+            pattern = vec2<f32>(0.5) + (blend - vec2<f32>(0.5)) / sqrt(dot(w, w));
+        }
         let threshold = 0.74 - 0.3 * band;
-        let patches = smoothstep(threshold, threshold + 0.2, pattern);
+        let patches = smoothstep(threshold, threshold + 0.2, pattern.x);
         // Thin where the fine noise is low, so patches read as bubbles and
         // lace rather than paint.
-        let lace = 0.45 + 0.55 * smoothstep(0.3, 0.7, fine);
-        let foam = patches * lace * smoothstep(0.0, 0.3, band) * 0.85
-            * smoothstep(0.03, 0.2, agitation);
+        let lace = 0.45 + 0.55 * smoothstep(0.3, 0.7, pattern.y);
+        let foam = patches * lace * smoothstep(0.0, 0.3, band) * 0.85;
         let foam_lit = liquid_matte(in.world_rel, n, v, liquid.foam.rgb, 1.0);
         colour = mix(colour, foam_lit, foam);
     }

@@ -70,4 +70,24 @@ impl LiquidItem {
     pub fn depth_at(&self, point: Vec3) -> Option<f32> {
         Some(self.surface_at(point.truncate())?.height - point.z)
     }
+
+    /// The velocity the liquid flows with at world `xy`, in world units per
+    /// second, or `None` where the body has no surface. Zero on a patch.
+    pub fn flow_at(&self, xy: Vec2) -> Option<Vec2> {
+        match &self.surface {
+            LiquidSurface::Patch(patch) => patch.contains(xy.as_dvec2()).then_some(Vec2::ZERO),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flow_is_zero_on_a_patch() {
+        let lake = LiquidItem::patch(DVec2::ZERO, Vec2::splat(5.0), WaveSet::new(0.0));
+        assert_eq!(lake.flow_at(Vec2::new(1.0, 1.0)), Some(Vec2::ZERO));
+        assert_eq!(lake.flow_at(Vec2::new(9.0, 1.0)), None);
+    }
 }

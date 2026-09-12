@@ -9,7 +9,8 @@ struct Liquid {
     centre_rel: vec4<f32>,
     // The same place in world XY, for the wave phase; z is the wave count.
     centre_abs: vec4<f32>,
-    // Scale on vertex XY (a patch's half size).
+    // Scale on vertex XY (a patch's half size); z is the flow speed white
+    // water forms at.
     half_extent: vec4<f32>,
     // Roughness, refraction, shore softness, foam depth.
     params: vec4<f32>,
@@ -28,8 +29,18 @@ struct Liquid {
 struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) world_rel: vec3<f32>,
-    // The rest position in world XY of the surface point drawn here.
+    // Where the surface point drawn here is in world XY with the surface
+    // unrolled flat: its rest position wherever the surface is level. The
+    // surface's patterns are laid out over it.
     @location(1) world_xy: vec2<f32>,
+    // The flow velocity here, in world units per second.
+    @location(2) flow: vec2<f32>,
+    // How sharply the flow changes here, per second.
+    @location(3) shear: f32,
+    // The surface's own normal, before the waves.
+    @location(4) normal: vec3<f32>,
+    // The flow smoothed, for drifting broken water along.
+    @location(5) drift: vec2<f32>,
 };
 
 // The waves summed at world rest position `xy`, with those too fine for a
@@ -56,17 +67,26 @@ fn liquid_agitation() -> f32 {
 }
 
 @vertex
-fn vs_main(@location(0) local: vec2<f32>) -> VertexOutput {
-    let offset = local * liquid.half_extent.xy;
-    let world_xy = liquid.centre_abs.xy + offset;
-    let s = liquid_surface(world_xy, 0.0);
-    let rel = vec3<f32>(
-        liquid.centre_rel.xy + offset + s.offset,
-        liquid.centre_rel.z + s.height,
-    );
+fn vs_main(
+    @location(0) local: vec3<f32>,
+    @location(1) flow: vec2<f32>,
+    @location(2) shear: f32,
+    @location(3) pattern: vec2<f32>,
+    @location(4) normal: vec3<f32>,
+    @location(5) drift: vec2<f32>,
+) -> VertexOutput {
     var out: VertexOutput;
+    let offset = local.xy * liquid.half_extent.xy;
+    let world_xy = liquid.centre_abs.xy + pattern * liquid.half_extent.xy;
+    let s = liquid_surface(world_xy, 0.0);
+    let rel = vec3<f32>(liquid.centre_rel.xy + offset + s.offset, liquid.centre_rel.z + local.z)
+        + normal * s.height;
     out.clip = camera.view_proj * vec4<f32>(rel, 1.0);
     out.world_rel = rel;
     out.world_xy = world_xy;
+    out.flow = flow;
+    out.shear = shear;
+    out.normal = normal;
+    out.drift = drift;
     return out;
 }

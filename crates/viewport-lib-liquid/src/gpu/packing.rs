@@ -22,7 +22,8 @@ pub(crate) struct LiquidUniform {
     pub centre_rel: [f32; 4],
     /// The same place in world XY; z is the wave count.
     pub centre_abs: [f32; 4],
-    /// Scale on vertex XY (a patch's half size).
+    /// Scale on vertex XY (a patch's half size); z is the flow speed white
+    /// water forms at.
     pub half_extent: [f32; 4],
     /// Roughness, refraction, shore softness, foam depth.
     pub params: [f32; 4],
@@ -60,7 +61,7 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         count += 1;
     }
     u.centre_abs = [place.x as f32, place.y as f32, count as f32, 0.0];
-    u.half_extent = [scale.x, scale.y, 0.0, 0.0];
+    u.half_extent = [scale.x, scale.y, look.rapids, 0.0];
     u.params = [
         look.roughness,
         look.refraction,

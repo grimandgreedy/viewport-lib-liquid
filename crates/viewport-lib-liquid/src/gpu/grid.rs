@@ -1,4 +1,4 @@
-//! The geometry surfaces are drawn as.
+//! The geometry surfaces are drawn as, in one vertex format.
 //!
 //! A patch is drawn as a grid of `cells` by `cells` quads over [-1, 1] in X
 //! and Y, scaled to the patch in the vertex shader; one grid per cell count is
@@ -6,19 +6,42 @@
 
 use std::collections::HashMap;
 
+use bytemuck::{Pod, Zeroable};
 use viewport_lib::gpu;
 use viewport_lib::gpu::util::DeviceExt as _;
 
-/// Grid corner positions in [-1, 1], row by row, and the triangle list over
-/// them.
-pub(crate) fn grid(cells: u32) -> (Vec<[f32; 2]>, Vec<u32>) {
+/// One vertex: a position (patch grids: in [-1, 1] at height 0), the flow
+/// velocity there, how sharply the flow changes there, where it is with the
+/// surface unrolled flat, the surface's normal, and the flow smoothed for
+/// drifting broken water along.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
+pub(crate) struct FlowVertex {
+    pub position: [f32; 3],
+    pub flow: [f32; 2],
+    pub shear: f32,
+    pub pattern: [f32; 2],
+    pub normal: [f32; 3],
+    pub drift: [f32; 2],
+}
+
+/// Grid corners in [-1, 1], row by row, with no flow, and the triangle list
+/// over them.
+pub(crate) fn grid(cells: u32) -> (Vec<FlowVertex>, Vec<u32>) {
     let cells = cells.max(1);
     let side = cells + 1;
     let mut vertices = Vec::with_capacity((side * side) as usize);
     for row in 0..side {
         let y = -1.0 + 2.0 * row as f32 / cells as f32;
         for col in 0..side {
-            vertices.push([-1.0 + 2.0 * col as f32 / cells as f32, y]);
+            vertices.push(FlowVertex {
+                position: [-1.0 + 2.0 * col as f32 / cells as f32, y, 0.0],
+                flow: [0.0; 2],
+                shear: 0.0,
+                pattern: [-1.0 + 2.0 * col as f32 / cells as f32, y],
+                normal: [0.0, 0.0, 1.0],
+                drift: [0.0; 2],
+            });
         }
     }
     let mut indices = Vec::with_capacity((cells * cells * 6) as usize);
@@ -41,7 +64,7 @@ pub(crate) struct GpuGeometry {
 }
 
 impl GpuGeometry {
-    fn new(device: &gpu::Device, vertices: &[[f32; 2]], indices: &[u32]) -> Self {
+    fn new(device: &gpu::Device, vertices: &[FlowVertex], indices: &[u32]) -> Self {
         Self {
             vertices: device.create_buffer_init(&gpu::util::BufferInitDescriptor {
                 label: Some("liquid_vertices"),
@@ -110,8 +133,14 @@ mod tests {
         let (vertices, indices) = grid(4);
         assert_eq!(vertices.len(), 25);
         assert_eq!(indices.len(), 4 * 4 * 6);
-        assert_eq!(vertices[0], [-1.0, -1.0]);
-        assert_eq!(vertices[24], [1.0, 1.0]);
+        assert_eq!(vertices[0].position, [-1.0, -1.0, 0.0]);
+        assert_eq!(vertices[24].position, [1.0, 1.0, 0.0]);
+        assert!(vertices.iter().all(|v| v.flow == [0.0; 2]));
         assert!(indices.iter().all(|&i| (i as usize) < vertices.len()));
+    }
+
+    #[test]
+    fn vertex_layout_is_tightly_packed() {
+        assert_eq!(std::mem::size_of::<FlowVertex>(), 52);
     }
 }

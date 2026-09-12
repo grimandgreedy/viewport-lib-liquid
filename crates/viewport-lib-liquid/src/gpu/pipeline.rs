@@ -9,6 +9,7 @@
 use viewport_lib::gpu;
 use viewport_lib::plugin_api::{PluginResources, builders, depth, shared_wgsl};
 
+use super::grid::FlowVertex;
 use super::packing::LiquidUniform;
 use super::targets::LIQUID_DEPTH_FORMAT;
 
@@ -53,13 +54,40 @@ pub(crate) struct LiquidGpu {
 }
 
 fn vertex_layout() -> gpu::VertexBufferLayout<'static> {
-    const ATTRIBUTES: [gpu::VertexAttribute; 1] = [gpu::VertexAttribute {
-        format: gpu::VertexFormat::Float32x2,
-        offset: 0,
-        shader_location: 0,
-    }];
+    const ATTRIBUTES: [gpu::VertexAttribute; 6] = [
+        gpu::VertexAttribute {
+            format: gpu::VertexFormat::Float32x3,
+            offset: 0,
+            shader_location: 0,
+        },
+        gpu::VertexAttribute {
+            format: gpu::VertexFormat::Float32x2,
+            offset: 12,
+            shader_location: 1,
+        },
+        gpu::VertexAttribute {
+            format: gpu::VertexFormat::Float32,
+            offset: 20,
+            shader_location: 2,
+        },
+        gpu::VertexAttribute {
+            format: gpu::VertexFormat::Float32x2,
+            offset: 24,
+            shader_location: 3,
+        },
+        gpu::VertexAttribute {
+            format: gpu::VertexFormat::Float32x3,
+            offset: 32,
+            shader_location: 4,
+        },
+        gpu::VertexAttribute {
+            format: gpu::VertexFormat::Float32x2,
+            offset: 44,
+            shader_location: 5,
+        },
+    ];
     gpu::VertexBufferLayout {
-        array_stride: 8,
+        array_stride: std::mem::size_of::<FlowVertex>() as u64,
         step_mode: gpu::VertexStepMode::Vertex,
         attributes: &ATTRIBUTES,
     }

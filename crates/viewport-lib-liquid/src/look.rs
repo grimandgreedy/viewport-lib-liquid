@@ -38,6 +38,12 @@ pub struct LiquidLook {
     /// Depth below which foam forms along the shore, in world units. Zero for
     /// none.
     pub foam_depth: f32,
+    /// Flow speed, in world units per second, from which a flowing surface
+    /// breaks into white water, growing to full by twice this speed. Where
+    /// the flow turns or changes speed sharply, it breaks
+    /// from under half this speed. Zero for none. Still bodies are not
+    /// affected.
+    pub rapids: f32,
     /// Ripples finer than the waves, in the shading only.
     pub detail: SurfaceDetail,
 }
@@ -86,6 +92,7 @@ impl LiquidLook {
         shore_softness: 0.12,
         foam_colour: [0.75, 0.78, 0.78],
         foam_depth: 0.25,
+        rapids: 1.6,
         detail: SurfaceDetail::BREEZE,
     };
 }

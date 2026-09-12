@@ -6,7 +6,8 @@ use glam::{DVec2, Vec2};
 /// where it is and how finely it is tessellated.
 #[derive(Clone, Debug)]
 pub enum LiquidSurface {
-    /// A flat rectangle at the waves' rest level, displaced by the waves.
+    /// A flat rectangle at the waves' rest level, displaced by the waves. The
+    /// liquid does not flow.
     Patch(Patch),
 }
 
