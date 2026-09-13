@@ -2,9 +2,13 @@
 //! mode's controls on the left, and the viewport in the middle.
 
 use eframe::{egui, wgpu};
+use glam::DVec3;
 use viewport_lib::input::adapters::{AdapterCtx, egui as vpl_egui};
 use viewport_lib::runners::ViewportInstance;
-use viewport_lib::{FrameTime, OffscreenViewportTarget, OrbitCameraController, ViewportContext};
+use viewport_lib::{
+    Action, ActionFrame, FirstPersonCameraController, FrameTime, OffscreenViewportTarget,
+    ViewportContext, wish_xy_from_actions,
+};
 
 use crate::clock::{Clock, STEP};
 use crate::modes::{ModeId, Modes};
@@ -30,15 +34,16 @@ pub fn run() -> eframe::Result {
             let mut modes = Modes::build(&mut instance, &rs.device, &rs.queue);
             let mode = ModeId::Lake;
             modes.activate(&mut instance, mode);
-            *instance.camera_mut() = mode.view().camera(0.0);
-            Ok(Box::new(App {
+            let mut app = App {
                 instance,
-                orbit: OrbitCameraController::new_stateless(),
+                walker: Walker::default(),
                 modes,
                 mode,
                 clock: Clock::default(),
                 target: None,
-            }))
+            };
+            app.go_to(mode.view());
+            Ok(Box::new(app))
         }),
     )
 }
@@ -48,12 +53,62 @@ struct Target {
     id: egui::TextureId,
 }
 
+/// The first-person camera: where the eye is, which way it looks, and how fast
+/// it moves. Drag to look; W, A, S and D move across the ground, E and Q up
+/// and down, Shift moves faster and the wheel sets the speed.
+struct Walker {
+    look: FirstPersonCameraController,
+    eye: DVec3,
+    /// World units per second.
+    speed: f32,
+}
+
+impl Default for Walker {
+    fn default() -> Self {
+        Self {
+            look: FirstPersonCameraController::default(),
+            eye: DVec3::new(0.0, -12.0, 2.0),
+            speed: 6.0,
+        }
+    }
+}
+
 /// The side panel's starting width, in points. It can be dragged wider.
 const SIDEBAR_WIDTH: f32 = 260.0;
 
+/// The eye stays at least this far above the ground.
+const EYE_CLEARANCE: f64 = 0.3;
+
+impl Walker {
+    /// Move by one frame of `input` over `dt` seconds.
+    fn step(&mut self, input: &ActionFrame, dt: f32) {
+        // The wheel scales the speed, an eighth up or down a notch. The zoom
+        // delta is in pixels, a notch of the wheel counting as 28.
+        let notches = input.navigation.zoom / 28.0;
+        self.speed = (self.speed * 1.125f32.powf(notches)).clamp(0.5, 60.0);
+        let boost = if input.is_active(Action::FlySpeedBoost) {
+            4.0
+        } else {
+            1.0
+        };
+        let across = wish_xy_from_actions(input, self.look.forward_dir(), self.look.right_dir());
+        let mut rise = 0.0;
+        if input.is_active(Action::FlyUp) {
+            rise += 1.0;
+        }
+        if input.is_active(Action::FlyDown) {
+            rise -= 1.0;
+        }
+        let step = (self.speed * boost * dt) as f64;
+        self.eye += DVec3::new(across.x as f64, across.y as f64, rise) * step;
+        let ground = stage::ground_height(self.eye.x as f32, self.eye.y as f32) as f64;
+        self.eye.z = self.eye.z.max(ground + EYE_CLEARANCE);
+    }
+}
+
 struct App {
     instance: ViewportInstance,
-    orbit: OrbitCameraController,
+    walker: Walker,
     modes: Modes,
     mode: ModeId,
     clock: Clock,
@@ -61,15 +116,23 @@ struct App {
 }
 
 impl App {
+    /// Put the eye where `view` frames the stage from, looking the same way.
+    fn go_to(&mut self, view: stage::View) {
+        let camera = view.camera(0.0);
+        self.walker.eye = camera.eye();
+        self.walker.look.sync_from_camera(&camera);
+        *self.instance.camera_mut() = camera;
+    }
+
     /// Make `mode` the active mode. The camera moves only when the new mode
-    /// opens on a different view, so orbiting between modes that share a view
+    /// opens on a different view, so walking between modes that share a view
     /// keeps the camera where it is.
     fn switch_to(&mut self, mode: ModeId) {
         if mode == self.mode {
             return;
         }
         if mode.view() != self.mode.view() {
-            *self.instance.camera_mut() = mode.view().camera(0.0);
+            self.go_to(mode.view());
         }
         self.mode = mode;
         self.modes.activate(&mut self.instance, mode);
@@ -138,7 +201,7 @@ impl eframe::App for App {
                         ui.horizontal_wrapped(|ui| {
                             for view in stage::View::ALL {
                                 if ui.button(view.name()).clicked() {
-                                    *self.instance.camera_mut() = view.camera(0.0);
+                                    self.go_to(view);
                                 }
                             }
                         });
@@ -147,6 +210,10 @@ impl eframe::App for App {
                     "t = {:.2} s (step {})",
                     self.clock.time,
                     (self.clock.time / STEP).round() as u64
+                ));
+                ui.weak(format!(
+                    "Drag to look. WASD move, E/Q up/down, Shift faster, wheel sets speed ({:.1} m/s).",
+                    self.walker.speed
                 ));
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -187,10 +254,8 @@ impl eframe::App for App {
                 let target = self.target.as_ref().unwrap();
 
                 let ownership = vpl_egui::ownership(&response, ui.ctx(), rect, false);
-                self.instance.begin_frame(ViewportContext::new(
-                    ownership,
-                    [rect.width(), rect.height()],
-                ));
+                let viewport = ViewportContext::new(ownership, [rect.width(), rect.height()]);
+                self.instance.begin_frame(viewport);
                 self.instance.set_pixels_per_point(ppp);
                 let actx = AdapterCtx::new(1.0, glam::Vec2::new(rect.left(), rect.top()));
                 let mut events = Vec::new();
@@ -206,7 +271,13 @@ impl eframe::App for App {
 
                 self.instance.frame_data_mut().time =
                     Some(FrameTime::fixed(self.clock.time as f64));
-                self.instance.update_orbit(&mut self.orbit, wall_dt);
+                let input = self.instance.resolve().clone();
+                self.walker.step(&input, wall_dt);
+                let eye = self.walker.eye;
+                self.walker
+                    .look
+                    .apply(self.instance.camera_mut(), &input, eye);
+                self.instance.frame(viewport);
                 self.modes
                     .submit(self.mode, self.instance.frame_data_mut(), self.clock.time);
                 let cmd = self
