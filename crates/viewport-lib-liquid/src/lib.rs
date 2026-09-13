@@ -18,7 +18,8 @@
 //! How it looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
 //!
 //! Ripples and wakes come from a [`RippleSim`] the host keeps for a body and
-//! steps each frame with whatever is moving through the water.
+//! steps each frame with whatever is moving through the water; its field is
+//! drawn on the body's item and answers the same queries.
 
 mod item;
 mod kind;

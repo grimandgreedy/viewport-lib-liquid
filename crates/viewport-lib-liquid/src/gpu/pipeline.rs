@@ -11,6 +11,7 @@ use viewport_lib::plugin_api::{PluginResources, builders, depth, shared_wgsl};
 
 use super::grid::FlowVertex;
 use super::packing::LiquidUniform;
+use super::ripple_map::RippleMap;
 use super::targets::LIQUID_DEPTH_FORMAT;
 
 // The shared sections this shader composes are pinned to the catalogue version
@@ -45,7 +46,7 @@ pub(crate) fn shader_source() -> String {
 pub(crate) struct LiquidGpu {
     pub colour: gpu::RenderPipeline,
     pub depth: gpu::RenderPipeline,
-    /// Group 1: one item's `LiquidUniform`.
+    /// Group 1: one item's `LiquidUniform` and its ripple map.
     item_layout: gpu::BindGroupLayout,
     /// Group 2: the scene colour copy and the scene depth.
     scene_layout: gpu::BindGroupLayout,
@@ -106,10 +107,11 @@ impl LiquidGpu {
         let fragment = gpu::ShaderStages::FRAGMENT;
         let item_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("liquid_item_layout"),
-            entries: &[builders::uniform_entry(
-                0,
-                gpu::ShaderStages::VERTEX_FRAGMENT,
-            )],
+            entries: &[
+                builders::uniform_entry(0, gpu::ShaderStages::VERTEX_FRAGMENT),
+                builders::texture_entry(1, gpu::ShaderStages::VERTEX_FRAGMENT),
+                builders::sampler_entry(2, gpu::ShaderStages::VERTEX_FRAGMENT),
+            ],
         });
         let scene_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
             label: Some("liquid_scene_layout"),
@@ -196,23 +198,66 @@ impl LiquidGpu {
         }
     }
 
-    /// A uniform buffer and its bind group for one item.
-    pub fn item_slot(&self, device: &gpu::Device) -> ItemSlot {
+    /// A uniform buffer for one item, bound with `ripples`.
+    pub fn item_slot(
+        &self,
+        device: &gpu::Device,
+        ripples: &RippleMap,
+        sampler: &gpu::Sampler,
+    ) -> ItemSlot {
         let buffer = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("liquid_item_uniform"),
             size: std::mem::size_of::<LiquidUniform>() as u64,
             usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = device.create_bind_group(&gpu::BindGroupDescriptor {
+        let bind_group = self.item_bind_group(device, &buffer, ripples, sampler);
+        ItemSlot {
+            buffer,
+            bind_group,
+            bound: ripples.serial,
+        }
+    }
+
+    /// Bind `slot` with `ripples`, if it is not already.
+    pub fn bind_ripples(
+        &self,
+        device: &gpu::Device,
+        slot: &mut ItemSlot,
+        ripples: &RippleMap,
+        sampler: &gpu::Sampler,
+    ) {
+        if slot.bound != ripples.serial {
+            slot.bind_group = self.item_bind_group(device, &slot.buffer, ripples, sampler);
+            slot.bound = ripples.serial;
+        }
+    }
+
+    fn item_bind_group(
+        &self,
+        device: &gpu::Device,
+        buffer: &gpu::Buffer,
+        ripples: &RippleMap,
+        sampler: &gpu::Sampler,
+    ) -> gpu::BindGroup {
+        device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("liquid_item_bind_group"),
             layout: &self.item_layout,
-            entries: &[gpu::BindGroupEntry {
-                binding: 0,
-                resource: buffer.as_entire_binding(),
-            }],
-        });
-        ItemSlot { buffer, bind_group }
+            entries: &[
+                gpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                gpu::BindGroupEntry {
+                    binding: 1,
+                    resource: gpu::BindingResource::TextureView(&ripples.view),
+                },
+                gpu::BindGroupEntry {
+                    binding: 2,
+                    resource: gpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
     }
 
     /// Group 2 for one draw: the scene colour copy and the scene depth. Built
@@ -252,12 +297,20 @@ impl LiquidGpu {
 pub(crate) struct ItemSlot {
     pub buffer: gpu::Buffer,
     pub bind_group: gpu::BindGroup,
+    /// The serial of the ripple map the bind group holds.
+    bound: u64,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::waves::MAX_WAVES;
+
+    #[test]
+    fn shader_ripple_fade_matches_the_cpu() {
+        let fade = crate::ripples::FADE_CELLS;
+        assert!(SURFACE_WGSL.contains(&format!("const LIQUID_RIPPLE_FADE: f32 = {fade:.1};")));
+    }
 
     #[test]
     fn shader_wave_limit_matches_the_cpu() {

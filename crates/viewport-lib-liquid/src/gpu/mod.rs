@@ -6,6 +6,7 @@ mod install;
 mod packing;
 mod pipeline;
 mod plugin;
+mod ripple_map;
 mod targets;
 
 pub use install::{Liquid, LiquidHandle};

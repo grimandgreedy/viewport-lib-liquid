@@ -13,6 +13,7 @@ use viewport_lib::{Candela, Colour, LightSource, Severity};
 use super::grid::{GeometryCache, GeometryKey};
 use super::packing::pack;
 use super::pipeline::{ItemSlot, LiquidGpu};
+use super::ripple_map::RippleMaps;
 use super::targets::TargetCache;
 use crate::TYPE_NAME;
 use crate::item::LiquidItem;
@@ -78,6 +79,7 @@ pub struct LiquidPlugin {
     sample_count: u32,
     geometry: GeometryCache,
     targets: TargetCache,
+    ripples: Option<RippleMaps>,
     /// Uniform slots, one per drawn item, kept across frames.
     slots: Vec<ItemSlot>,
     draws: Vec<Draw>,
@@ -184,6 +186,7 @@ impl ItemTypePlugin for LiquidPlugin {
     fn init_gpu(&mut self, device: &gpu::Device, resources: &dyn PluginResources) {
         self.sample_count = resources.opaque_target_desc().sample_count;
         self.gpu = Some(LiquidGpu::new(device, resources));
+        self.ripples = Some(RippleMaps::new(device));
     }
 
     fn prepare(
@@ -195,7 +198,7 @@ impl ItemTypePlugin for LiquidPlugin {
     ) -> Vec<gpu::CommandBuffer> {
         self.draws.clear();
         self.issued.store(0, Ordering::Relaxed);
-        let Some(gpu) = &self.gpu else {
+        let (Some(gpu), Some(ripples)) = (&self.gpu, &mut self.ripples) else {
             return Vec::new();
         };
         if self.sample_count != 1 {
@@ -207,6 +210,7 @@ impl ItemTypePlugin for LiquidPlugin {
         }
         let origin = ctx.world_origin();
         self.geometry.begin_frame();
+        ripples.begin_frame(queue);
         for item in items.of::<LiquidItem>() {
             if item.settings.hidden {
                 continue;
@@ -214,9 +218,16 @@ impl ItemTypePlugin for LiquidPlugin {
             let geometry = match &item.surface {
                 LiquidSurface::Patch(patch) => self.geometry.grid(device, patch.cells),
             };
+            if let Some(field) = &item.ripples {
+                ripples.upload(device, queue, field);
+            }
+            let map = ripples.map(item.ripples.as_deref());
             let slot = self.draws.len();
             if slot == self.slots.len() {
-                self.slots.push(gpu.item_slot(device));
+                self.slots
+                    .push(gpu.item_slot(device, map, &ripples.sampler));
+            } else {
+                gpu.bind_ripples(device, &mut self.slots[slot], map, &ripples.sampler);
             }
             queue.write_buffer(
                 &self.slots[slot].buffer,
@@ -269,7 +280,8 @@ impl ItemTypePlugin for LiquidPlugin {
 
     fn resident_bytes(&self) -> u64 {
         let slots = self.slots.iter().map(|s| s.buffer.size()).sum::<u64>();
-        self.geometry.bytes() + self.targets.bytes() + slots
+        let ripples = self.ripples.as_ref().map_or(0, RippleMaps::bytes);
+        self.geometry.bytes() + self.targets.bytes() + slots + ripples
     }
 }
 

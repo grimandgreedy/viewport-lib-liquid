@@ -28,6 +28,9 @@ struct Liquid {
     cover: vec4<f32>,
     // Cover scale, cover roughness, bubble size, cover breakup.
     cover_params: vec4<f32>,
+    // The ripple field: world XY of its first cell's centre, cell size and
+    // cells a side; no cells when there is none.
+    ripples: vec4<f32>,
     // Relief scale and strength.
     relief: vec4<f32>,
     // A film's coverage, thickness in micrometres and patch size; w is the
@@ -37,6 +40,43 @@ struct Liquid {
 };
 
 @group(1) @binding(0) var<uniform> liquid: Liquid;
+// Height, track and slope along X and Y of each cell of the ripple field.
+@group(1) @binding(1) var liquid_ripple_map: texture_2d<f32>;
+@group(1) @binding(2) var liquid_ripple_sampler: sampler;
+
+// Cells along each edge the ripple field fades out over. Keep in step with
+// the CPU sample.
+const LIQUID_RIPPLE_FADE: f32 = 14.0;
+
+struct LiquidRipple {
+    height: f32,
+    // How freshly something has moved through here, from 0 to 1.
+    track: f32,
+    // Rise per world unit along X and Y.
+    slope: vec2<f32>,
+};
+
+// The ripples at world `xy`, faded out towards the field's edges.
+fn liquid_ripple(xy: vec2<f32>) -> LiquidRipple {
+    var out: LiquidRipple;
+    let cells = liquid.ripples.w;
+    if cells < 1.0 {
+        return out;
+    }
+    let g = (xy - liquid.ripples.xy) / liquid.ripples.z;
+    let last = cells - 1.0;
+    let edge = min(min(g.x, g.y), min(last - g.x, last - g.y));
+    let fade = smoothstep(0.0, LIQUID_RIPPLE_FADE, edge);
+    if fade <= 0.0 {
+        return out;
+    }
+    let t = textureSampleLevel(liquid_ripple_map, liquid_ripple_sampler, (g + 0.5) / cells, 0.0) * fade;
+    out.height = t.x;
+    out.track = t.y;
+    out.slope = t.zw;
+    return out;
+}
+
 struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) world_rel: vec3<f32>,
@@ -48,7 +88,7 @@ struct VertexOutput {
     @location(2) flow: vec2<f32>,
     // How sharply the flow changes here, per second.
     @location(3) shear: f32,
-    // The surface's own normal, before the waves.
+    // The surface's own normal, before waves and ripples.
     @location(4) normal: vec3<f32>,
     // The flow smoothed, for drifting broken water along.
     @location(5) drift: vec2<f32>,
@@ -66,7 +106,7 @@ fn liquid_surface(xy: vec2<f32>, footprint: f32) -> LiquidWaveSum {
     return sum;
 }
 
-// How disturbed the surface is: the summed slope of its waves.
+// How disturbed the surface is: the summed slope of its waves and ripples.
 // Still water has neither foam nor caustics.
 fn liquid_agitation() -> f32 {
     let count = min(u32(liquid.centre_abs.z), LIQUID_MAX_WAVES);
@@ -90,8 +130,9 @@ fn vs_main(
     let offset = local.xy * liquid.half_extent.xy;
     let world_xy = liquid.centre_abs.xy + pattern * liquid.half_extent.xy;
     let s = liquid_surface(world_xy, 0.0);
+    let ripple = liquid_ripple(world_xy);
     let rel = vec3<f32>(liquid.centre_rel.xy + offset + s.offset, liquid.centre_rel.z + local.z)
-        + normal * s.height;
+        + normal * (s.height + ripple.height);
     out.clip = camera.view_proj * vec4<f32>(rel, 1.0);
     out.world_rel = rel;
     out.world_xy = world_xy;

@@ -177,11 +177,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let carried = liquid_carried(in.shear);
     var detail = liquid_carried_detail(in.world_xy, in.flow, in.drift, carried, t, footprint);
     let bubble = liquid_bubble(in.world_xy, t);
+    // Ripples and wakes are part of the surface's shape, as the waves are.
+    let ripple = liquid_ripple(in.world_xy);
     let relief = liquid_relief(in.world_xy, footprint);
     // A film calms the finest ripples where it lies.
     let film = liquid_film(in.world_xy, t, footprint);
     detail = vec3<f32>(detail.xy * (1.0 - 0.75 * film.x), detail.z * (1.0 - film.x));
-    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + relief.xy), surface);
+    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + ripple.slope + relief.xy), surface);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
@@ -198,7 +200,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // eased back towards the waves' own surface, in proportion to how far.
     // Left as it is, it reflects the bright sky near the horizon at a
     // grazing angle, and low views fill with glare.
-    var n_waves = liquid_onto(liquid_wave_normal(s, vec2<f32>(0.0)), surface);
+    var n_waves = liquid_onto(liquid_wave_normal(s, ripple.slope), surface);
     if under {
         n_waves = -n_waves;
     }
@@ -254,7 +256,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let transmittance = exp(-liquid.absorption.rgb * path);
     var behind_colour = scene_colour_at(refracted);
-    let agitation = liquid_agitation();
+    let agitation = liquid_agitation() + 2.0 * length(ripple.slope);
     let caustics = liquid.scatter.w * smoothstep(0.0, 0.12, agitation);
     if caustics > 0.0 && below > 0.0 {
         behind_colour *= liquid_caustics(seen, below, t, caustics, footprint);
@@ -269,7 +271,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // What is not reflected is transmitted.
     let f0 = liquid.film.w;
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy) * 0.3), surface);
+    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy) * 0.3 + ripple.slope), surface);
     if under {
         n_scene = -n_scene;
     }
@@ -283,11 +285,18 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var colour = reflected + (1.0 - fresnel) * through;
 
     // Patches floating on top hide the liquid, except where a bubble breaks
-    // through them.
-    let cover = liquid_cover(in.world_xy, t, footprint) * (1.0 - bubble.z);
+    // through them or something has moved through lately.
+    // A fresh track parts the cover, which closes again as it fades. The
+    // edge of the opening is ragged, as weed and crust break unevenly;
+    // raggedness too fine for the pixel averages out.
+    let rag = mix(0.5, liquid_noise(in.world_xy * 7.0), liquid_detail_kept(1.0 / 7.0, footprint))
+        + mix(0.5, liquid_noise(in.world_xy * 23.0 + vec2<f32>(4.1, 7.7)), liquid_detail_kept(1.0 / 23.0, footprint)) * 0.5
+        - 0.75;
+    let parted = smoothstep(0.1, 0.45, ripple.track + rag * 0.4 * smoothstep(0.0, 0.1, ripple.track));
+    let cover = liquid_cover(in.world_xy, t, footprint) * (1.0 - bubble.z) * (1.0 - parted);
     if cover > 0.0 {
         let pieces = liquid_pieces(in.world_xy, liquid.foam.w, footprint);
-        let n_cover = liquid_onto(liquid_wave_normal(s, pieces.yz + relief.xy), surface);
+        let n_cover = liquid_onto(liquid_wave_normal(s, pieces.yz + ripple.slope + relief.xy), surface);
         // Mottled at two scales, and grained at a few centimetres, so a patch
         // does not read as flat paint. Detail finer than the pixel averages
         // to its middle value.
@@ -304,7 +313,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Foam: along the shore, close together at the waterline and thinning
     // out to none at `foam_depth`, and white water where the flow is fast.
-    // Both drift with the fine ripples, or are carried along by the flow.
+    // Both drift with the ripples, or are carried along by the flow.
     let shore = select(0.0, 1.0 - smoothstep(0.0, foam_depth, depth), foam_depth > 0.0)
         * smoothstep(0.03, 0.2, agitation);
     // White water where the flow is fast, and sooner where it is also

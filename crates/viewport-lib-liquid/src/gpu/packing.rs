@@ -41,6 +41,9 @@ pub(crate) struct LiquidUniform {
     pub cover: [f32; 4],
     /// Cover scale, cover roughness, bubble size, cover breakup.
     pub cover_params: [f32; 4],
+    /// The ripple field: world XY of its first cell's centre, cell size and
+    /// cells a side; no cells when the item has none.
+    pub ripples: [f32; 4],
     /// Relief scale and strength.
     pub relief: [f32; 4],
     /// A film's coverage, thickness in micrometres and patch size; w is the
@@ -117,6 +120,15 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         look.reflectance.clamp(0.0, 1.0),
     ];
     u.relief = [look.relief.scale, look.relief.strength, 0.0, 0.0];
+    if let Some(field) = &item.ripples {
+        let o = field.origin();
+        u.ripples = [
+            o.x as f32,
+            o.y as f32,
+            field.cell_size(),
+            field.cells() as f32,
+        ];
+    }
     u
 }
 
@@ -133,10 +145,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Thirteen vec4 fields, then eight waves of two vec4 each.
+        // Fourteen vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            13 * 16 + MAX_WAVES * 32
+            14 * 16 + MAX_WAVES * 32
         );
     }
 
@@ -198,7 +210,7 @@ mod tests {
                 look.cover.breakup
             ]
         );
-        // The waves and fine ripples as the liquid carries them.
+        // The waves and ripples as the liquid carries them.
         assert_eq!(u.waves[0].dir_k_amp[3], 0.2 * kind.dynamics.amplitude);
         assert_eq!(u.waves[0].speed_steepness[0], 2.0 * kind.dynamics.speed);
         let detail = kind.dynamics.apply_detail(look.detail);

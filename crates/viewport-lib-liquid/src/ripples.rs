@@ -615,12 +615,16 @@ impl RippleField {
 }
 
 /// How much of the field shows at grid position `g`: none past its edge,
-/// fading in over the absorbing border.
+/// fading in over the absorbing border. The shader fades the same way.
 fn edge_fade(g: Vec2, n: usize) -> f32 {
     let last = (n - 1) as f32;
     let edge = g.x.min(g.y).min(last - g.x).min(last - g.y);
     smoothstep(0.0, BORDER as f32, edge)
 }
+
+/// Cells along each edge the field fades out over, for the shader.
+#[cfg(all(test, feature = "gpu"))]
+pub(crate) const FADE_CELLS: f32 = BORDER as f32;
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);

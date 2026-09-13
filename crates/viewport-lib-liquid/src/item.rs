@@ -1,10 +1,13 @@
 //! The item a host submits each frame.
 
+use std::sync::Arc;
+
 use glam::{DVec2, Vec2, Vec3};
 use viewport_lib_types::material::ItemSettings;
 
 use crate::kind::{Dynamics, LiquidKind};
 use crate::look::LiquidLook;
+use crate::ripples::RippleField;
 use crate::surface::{LiquidSurface, Patch};
 use crate::waves::{SurfaceSample, WaveSet};
 
@@ -18,6 +21,9 @@ pub struct LiquidItem {
     pub waves: WaveSet,
     pub look: LiquidLook,
     pub dynamics: Dynamics,
+    /// Ripples and wakes over the surface, from the host's
+    /// [`RippleSim`](crate::RippleSim) for this body.
+    pub ripples: Option<Arc<RippleField>>,
     /// Scene time in seconds that the waves are drawn at. Pass the same time
     /// to the CPU queries so they answer for the surface on screen.
     pub time: f32,
@@ -31,6 +37,7 @@ impl LiquidItem {
             waves,
             look: LiquidLook::default(),
             dynamics: Dynamics::default(),
+            ripples: None,
             time: 0.0,
         }
     }
@@ -51,6 +58,11 @@ impl LiquidItem {
         self
     }
 
+    pub fn with_ripples(mut self, field: Arc<RippleField>) -> Self {
+        self.ripples = Some(field);
+        self
+    }
+
     pub fn at_time(mut self, time: f32) -> Self {
         self.time = time;
         self
@@ -64,10 +76,17 @@ impl LiquidItem {
     /// The surface as drawn at world `xy`, at the item's time, or `None` where
     /// the body has no surface.
     pub fn surface_at(&self, xy: Vec2) -> Option<SurfaceSample> {
-        self.wave_surface_at(xy)
+        let mut s = self.wave_surface_at(xy)?;
+        if let Some(field) = &self.ripples {
+            let r = field.sample(xy.as_dvec2());
+            let n = s.normal;
+            s.height += r.height;
+            s.normal = Vec3::new(n.x - r.slope.x * n.z, n.y - r.slope.y * n.z, n.z).normalize();
+        }
+        Some(s)
     }
 
-    /// The surface from the waves.
+    /// The surface from the waves and the source alone, without ripples.
     fn wave_surface_at(&self, xy: Vec2) -> Option<SurfaceSample> {
         let waves = self.moving_waves();
         match &self.surface {
