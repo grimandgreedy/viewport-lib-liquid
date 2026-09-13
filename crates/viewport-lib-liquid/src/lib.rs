@@ -16,10 +16,14 @@
 //!
 //! A body's surface is a [`Patch`]: a still lake or pool, moved by its waves.
 //! How it looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
+//!
+//! Ripples and wakes come from a [`RippleSim`] the host keeps for a body and
+//! steps each frame with whatever is moving through the water.
 
 mod item;
 mod kind;
 mod look;
+mod ripples;
 mod surface;
 pub mod waves;
 
@@ -29,6 +33,7 @@ mod gpu;
 pub use item::LiquidItem;
 pub use kind::{Dynamics, LiquidKind};
 pub use look::{Bubbles, Cover, Film, LiquidLook, Relief, SurfaceDetail, glow};
+pub use ripples::{Disturber, RIPPLE_STEP, RippleField, RippleSample, RippleSettings, RippleSim};
 pub use surface::{LiquidSurface, Patch};
 pub use waves::{MAX_WAVES, SurfaceSample, Wave, WaveSet};
 

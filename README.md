@@ -2,7 +2,7 @@
 
 Bodies of liquid for [viewport-lib](../../viewport-lib), drawn as a surface over a volume. A body knows its surface (waves, ripples, flow), how it looks (refraction, absorption with depth, reflections, foam), and how deep any point is below it, so floating objects use the same surface that is on screen.
 
-Today the crate draws lakes and pools moved by their waves. The scene behind is seen through the surface, bent and fading with depth, the scene and the sky are reflected in it, and it meets the shore with foam and a soft edge. It answers depth queries against the same surface on the CPU.
+Today the crate draws lakes and pools moved by their waves, and runs ripples and wakes on the CPU. The scene behind is seen through the surface, bent and fading with depth, the scene and the sky are reflected in it, and it meets the shore with foam and a soft edge. It answers depth queries against the same surface on the CPU.
 
 ```rust
 instance.install_plugin(Liquid, &device, &queue)?;
