@@ -5,8 +5,10 @@
 //! on the CPU before the frame is assembled, then `submit` to add items to the
 //! assembled frame.
 
+mod boat;
 mod lake;
 mod look_ui;
+mod ripples;
 mod wave_ui;
 
 use eframe::egui;
@@ -19,14 +21,16 @@ use crate::stage::View;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModeId {
     Lake,
+    Ripples,
 }
 
 impl ModeId {
-    pub const ALL: &'static [ModeId] = &[ModeId::Lake];
+    pub const ALL: &'static [ModeId] = &[ModeId::Lake, ModeId::Ripples];
 
     pub fn label(self) -> &'static str {
         match self {
             ModeId::Lake => "1: Lake",
+            ModeId::Ripples => "2: Ripples",
         }
     }
 
@@ -34,6 +38,7 @@ impl ModeId {
     pub fn name(self) -> &'static str {
         match self {
             ModeId::Lake => "lake",
+            ModeId::Ripples => "ripples",
         }
     }
 
@@ -41,6 +46,7 @@ impl ModeId {
     pub fn view(self) -> View {
         match self {
             ModeId::Lake => View::Home,
+            ModeId::Ripples => View::Ripples,
         }
     }
 
@@ -60,6 +66,7 @@ impl ModeId {
 /// Every mode's state, and what they share, built once at startup.
 pub struct Modes {
     lake: lake::Lake,
+    ripples: ripples::Ripples,
 }
 
 impl Modes {
@@ -74,21 +81,26 @@ impl Modes {
             .expect("liquid plugin");
         Self {
             lake: lake::Lake::default(),
+            ripples: ripples::Ripples::build(instance, device),
         }
     }
 
     /// Show `active` and hide every other mode's content.
-    pub fn activate(&mut self, _instance: &mut ViewportInstance, _active: ModeId) {}
+    pub fn activate(&mut self, instance: &mut ViewportInstance, active: ModeId) {
+        self.ripples
+            .set_visible(instance, active == ModeId::Ripples);
+    }
 
     /// Advance `active` by one fixed step.
     pub fn step(&mut self, active: ModeId, _dt: f32) {
         match active {
-            ModeId::Lake => {}
+            ModeId::Lake | ModeId::Ripples => {}
         }
     }
 
-    pub fn update(&mut self, active: ModeId, _instance: &mut ViewportInstance, _time: f32) {
+    pub fn update(&mut self, active: ModeId, instance: &mut ViewportInstance, time: f32) {
         match active {
+            ModeId::Ripples => self.ripples.update(instance, time),
             ModeId::Lake => {}
         }
     }
@@ -97,6 +109,7 @@ impl Modes {
     pub fn submit(&mut self, active: ModeId, frame: &mut FrameData, time: f32) {
         match active {
             ModeId::Lake => self.lake.submit(frame, time),
+            ModeId::Ripples => self.ripples.submit(frame, time),
         }
     }
 
@@ -104,12 +117,14 @@ impl Modes {
     pub fn configure(&mut self, active: ModeId, key: &str, value: &str) -> Result<(), String> {
         match active {
             ModeId::Lake => self.lake.configure(key, value),
+            ModeId::Ripples => self.ripples.configure(key, value),
         }
     }
 
     pub fn controls(&mut self, active: ModeId, ui: &mut egui::Ui) {
         match active {
             ModeId::Lake => self.lake.controls(ui),
+            ModeId::Ripples => self.ripples.controls(ui),
         }
     }
 }

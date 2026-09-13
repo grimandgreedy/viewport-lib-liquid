@@ -118,6 +118,9 @@ pub enum View {
     /// Standing at the water's edge at the shallow end, looking out over the
     /// shallows: the framing of a photo taken from the shore.
     Wade,
+    /// Over the lake from its south-east shore, high enough to see a wake's
+    /// shape.
+    Ripples,
     /// A person standing at the lake's east shore, the eye 1.8 m above the
     /// water, looking across it (west) and towards the sun.
     WalkLake,
@@ -125,10 +128,11 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 5] = [
+    pub const ALL: [View; 6] = [
         View::Home,
         View::Shore,
         View::Wade,
+        View::Ripples,
         View::WalkLake,
         View::WalkLakeSun,
     ];
@@ -138,6 +142,7 @@ impl View {
             View::Home => "home",
             View::Shore => "shore",
             View::Wade => "wade",
+            View::Ripples => "ripples",
             View::WalkLake => "walk-lake",
             View::WalkLakeSun => "walk-lake-sun",
         }
@@ -158,6 +163,7 @@ impl View {
             View::Home => (Vec3::new(0.0, 0.0, WATER_LEVEL), 15.0, 0.9, 1.28),
             View::Shore => (lake(4.0, -2.0), 6.5, 0.2, 1.36),
             View::Wade => (lake(3.0, 0.5), 6.5, 1.57, 1.25),
+            View::Ripples => (lake(1.5, 0.5), 11.0, 0.5, 0.95),
             _ => unreachable!("walking views return above"),
         };
         Camera::orbit(

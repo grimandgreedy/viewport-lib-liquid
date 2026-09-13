@@ -3,7 +3,7 @@
 
 use eframe::egui;
 use glam::Vec2;
-use viewport_lib_liquid::{Bubbles, Cover, LiquidLook, Relief, SurfaceDetail, glow};
+use viewport_lib_liquid::{Bubbles, Cover, Dynamics, LiquidLook, Relief, SurfaceDetail, glow};
 
 /// What the look editor keeps between frames that the look itself does not
 /// hold.
@@ -189,4 +189,11 @@ fn detail_editor(ui: &mut egui::Ui, detail: &mut SurfaceDetail) {
         let a = degrees.to_radians();
         detail.drift = Vec2::new(a.cos(), a.sin()) * speed;
     }
+}
+
+pub fn dynamics_editor(ui: &mut egui::Ui, dynamics: &mut Dynamics) {
+    ui.label("Dynamics");
+    ui.add(egui::Slider::new(&mut dynamics.amplitude, 0.0..=2.0).text("wave height"));
+    ui.add(egui::Slider::new(&mut dynamics.speed, 0.0..=2.0).text("wave speed"));
+    ui.add(egui::Slider::new(&mut dynamics.viscosity, 0.0..=1.0).text("viscosity"));
 }
