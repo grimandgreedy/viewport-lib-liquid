@@ -22,7 +22,8 @@ pub struct DumpOptions {
     pub frames: u32,
     pub dir: PathBuf,
     pub size: [u32; 2],
-    /// How far the camera turns about the basin's centre each second, in
+    pub view: stage::View,
+    /// How far the camera turns about the view's centre each second, in
     /// radians.
     pub sweep: f32,
     /// `key=value` settings applied to the mode before the first frame.
@@ -104,7 +105,7 @@ impl<'a> DumpScene<'a> {
         let mode = self.opts.mode;
         let instance = &mut self.instance;
         self.modes.update(mode, instance, time);
-        *instance.camera_mut() = stage::camera(self.opts.sweep * time);
+        *instance.camera_mut() = self.opts.view.camera(self.opts.sweep * time);
         let size = [self.opts.size[0] as f32, self.opts.size[1] as f32];
         instance.camera_mut().set_aspect_ratio(size[0], size[1]);
         let ctx = ViewportContext::new(InputOwnership::NONE, size);

@@ -30,7 +30,7 @@ pub fn run() -> eframe::Result {
             let mut modes = Modes::build(&mut instance, &rs.device, &rs.queue);
             let mode = ModeId::Lake;
             modes.activate(&mut instance, mode);
-            *instance.camera_mut() = stage::camera(0.0);
+            *instance.camera_mut() = mode.view().camera(0.0);
             Ok(Box::new(App {
                 instance,
                 orbit: OrbitCameraController::new_stateless(),
@@ -61,10 +61,15 @@ struct App {
 }
 
 impl App {
-    /// Make `mode` the active mode.
+    /// Make `mode` the active mode. The camera moves only when the new mode
+    /// opens on a different view, so orbiting between modes that share a view
+    /// keeps the camera where it is.
     fn switch_to(&mut self, mode: ModeId) {
         if mode == self.mode {
             return;
+        }
+        if mode.view() != self.mode.view() {
+            *self.instance.camera_mut() = mode.view().camera(0.0);
         }
         self.mode = mode;
         self.modes.activate(&mut self.instance, mode);
@@ -127,6 +132,17 @@ impl eframe::App for App {
                         self.clock.reset();
                     }
                 });
+                egui::CollapsingHeader::new("Views")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for view in stage::View::ALL {
+                                if ui.button(view.name()).clicked() {
+                                    *self.instance.camera_mut() = view.camera(0.0);
+                                }
+                            }
+                        });
+                    });
                 ui.label(format!(
                     "t = {:.2} s (step {})",
                     self.clock.time,

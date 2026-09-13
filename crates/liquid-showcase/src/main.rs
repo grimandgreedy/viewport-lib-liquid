@@ -26,6 +26,7 @@ With no arguments, opens the showcase window.
   --frames <n>     how many frames to save (default 180, three seconds)
   --dir <path>     where to save them (default dump/<mode>)
   --size <w>x<h>   frame size in pixels (default 1280x720)
+  --view <name>    camera framing: home, shore, wade, walk-lake or walk-lake-sun (default: the mode's own)
   --sweep <rad>    how far the camera turns each second (default 0.15)
   --set <k>=<v>    a mode setting, such as preset=choppy; repeatable
 ";
@@ -64,6 +65,7 @@ fn parse(args: &[String]) -> Result<dump::DumpOptions, String> {
     let mut frames = 180;
     let mut dir = None;
     let mut size = [1280, 720];
+    let mut view = None;
     let mut sweep = 0.15;
     let mut options = Vec::new();
     let mut it = args.iter();
@@ -89,6 +91,10 @@ fn parse(args: &[String]) -> Result<dump::DumpOptions, String> {
                     h.parse().map_err(|_| "--size takes <w>x<h>")?,
                 ];
             }
+            "--view" => {
+                let name = value()?;
+                view = Some(stage::View::from_name(&name).ok_or(format!("no view called {name}"))?);
+            }
             "--sweep" => sweep = value()?.parse().map_err(|_| "--sweep takes a number")?,
             "--set" => {
                 let v = value()?;
@@ -104,6 +110,7 @@ fn parse(args: &[String]) -> Result<dump::DumpOptions, String> {
         frames,
         dir: dir.unwrap_or_else(|| PathBuf::from("dump").join(mode.name())),
         size,
+        view: view.unwrap_or(mode.view()),
         sweep,
         options,
     })

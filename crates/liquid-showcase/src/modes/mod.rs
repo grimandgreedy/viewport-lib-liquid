@@ -14,6 +14,8 @@ use viewport_lib::FrameData;
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib_liquid::Liquid;
 
+use crate::stage::View;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModeId {
     Lake,
@@ -32,6 +34,13 @@ impl ModeId {
     pub fn name(self) -> &'static str {
         match self {
             ModeId::Lake => "lake",
+        }
+    }
+
+    /// The view a mode opens on.
+    pub fn view(self) -> View {
+        match self {
+            ModeId::Lake => View::Home,
         }
     }
 

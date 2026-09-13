@@ -10,7 +10,7 @@ use glam::{Mat4, Quat, Vec3};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{
     Camera, Colour, EnvironmentLighting, EnvironmentOptions, LightKind, LightSource,
-    LightingSettings, Material, MeshData, TextureData, primitives,
+    LightingSettings, LookAngles, Material, MeshData, Pose, TextureData, primitives,
 };
 
 /// Rest height of the water in the basin.
@@ -108,15 +108,92 @@ fn lighting() -> LightingSettings {
     ls
 }
 
-/// The camera across the basin from above the shallow end, turned by `yaw`
-/// radians about the basin's centre. The frame dump turns it to sweep the
-/// scene on a fixed path.
-pub fn camera(yaw: f32) -> Camera {
-    Camera::orbit(
-        Vec3::new(0.0, 0.0, WATER_LEVEL).as_dvec3(),
-        15.0,
-        Quat::from_rotation_z(0.9 + yaw) * Quat::from_rotation_x(1.28),
-    )
+/// A framing of the stage the window and the dump can jump to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    /// Across the basin from above the shallow end.
+    Home,
+    /// Low over the shallow end, looking along the bank into the deep end.
+    Shore,
+    /// Standing at the water's edge at the shallow end, looking out over the
+    /// shallows: the framing of a photo taken from the shore.
+    Wade,
+    /// A person standing at the lake's east shore, the eye 1.8 m above the
+    /// water, looking across it (west) and towards the sun.
+    WalkLake,
+    WalkLakeSun,
+}
+
+impl View {
+    pub const ALL: [View; 5] = [
+        View::Home,
+        View::Shore,
+        View::Wade,
+        View::WalkLake,
+        View::WalkLakeSun,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Home => "home",
+            View::Shore => "shore",
+            View::Wade => "wade",
+            View::WalkLake => "walk-lake",
+            View::WalkLakeSun => "walk-lake-sun",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<View> {
+        Self::ALL.into_iter().find(|v| v.name() == name)
+    }
+
+    /// The camera for this view, turned by `yaw` radians about its centre.
+    /// The frame dump turns it to sweep the scene on a fixed path.
+    pub fn camera(self, yaw: f32) -> Camera {
+        if let Some((eye, look_yaw)) = self.walking() {
+            let look = LookAngles::new(look_yaw + yaw, WALK_PITCH);
+            return Camera::new(Pose::new(eye.as_dvec3(), look.orientation().as_dquat()));
+        }
+        let (centre, distance, heading, pitch) = match self {
+            View::Home => (Vec3::new(0.0, 0.0, WATER_LEVEL), 15.0, 0.9, 1.28),
+            View::Shore => (lake(4.0, -2.0), 6.5, 0.2, 1.36),
+            View::Wade => (lake(3.0, 0.5), 6.5, 1.57, 1.25),
+            _ => unreachable!("walking views return above"),
+        };
+        Camera::orbit(
+            centre.as_dvec3(),
+            distance,
+            Quat::from_rotation_z(heading + yaw) * Quat::from_rotation_x(pitch),
+        )
+    }
+}
+
+/// The point `(x, y)` of the lake's layout, on the water.
+fn lake(x: f32, y: f32) -> Vec3 {
+    Vec3::new(x, y, WATER_LEVEL)
+}
+
+/// How far above the water a walker's eye is.
+const EYE_HEIGHT: f32 = 1.8;
+
+/// A walker looks a little below the horizon.
+const WALK_PITCH: f32 = -0.14;
+
+impl View {
+    /// For a walking view, the eye and the direction looked in (yaw: 0 looks
+    /// north, along +Y; a quarter turn looks east, along +X).
+    fn walking(self) -> Option<(Vec3, f32)> {
+        use std::f32::consts::FRAC_PI_2;
+        let sun = sun_direction();
+        let to_sun = sun.x.atan2(sun.y);
+        // On the lake's east shore.
+        let shore = |look: f32| (Vec3::new(10.5, 0.0, WATER_LEVEL + EYE_HEIGHT), look);
+        Some(match self {
+            View::WalkLake => shore(-FRAC_PI_2),
+            View::WalkLakeSun => shore(to_sun),
+            _ => return None,
+        })
+    }
 }
 
 /// Build the shared scene into `instance`.
