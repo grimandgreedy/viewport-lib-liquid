@@ -44,7 +44,8 @@ pub(crate) struct LiquidUniform {
     /// The ripple field: world XY of its first cell's centre, cell size and
     /// cells a side; no cells when the item has none.
     pub ripples: [f32; 4],
-    /// Relief scale and strength.
+    /// Relief scale and strength; z is how much of a track shows as froth,
+    /// less the thicker the liquid.
     pub relief: [f32; 4],
     /// A film's coverage, thickness in micrometres and patch size; w is the
     /// reflectance looking straight down.
@@ -119,7 +120,8 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         film.scale.max(0.01),
         look.reflectance.clamp(0.0, 1.0),
     ];
-    u.relief = [look.relief.scale, look.relief.strength, 0.0, 0.0];
+    let thin = 1.0 - item.dynamics.viscosity.clamp(0.0, 1.0);
+    u.relief = [look.relief.scale, look.relief.strength, thin * thin, 0.0];
     if let Some(field) = &item.ripples {
         let o = field.origin();
         u.ripples = [

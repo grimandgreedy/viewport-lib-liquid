@@ -1,6 +1,6 @@
 //! Ripples: the lake reacting to what moves through it. A ball bobs and sends
-//! out rings, a boat runs a loop and leaves a wake, and stones drop in now
-//! and then. The rings reflect off the shore and die
+//! out rings, a boat runs a loop and leaves a wake and a fading trail of foam,
+//! and stones drop in now and then. The rings reflect off the shore and die
 //! away; a thick liquid barely ripples.
 
 use std::f32::consts::TAU;
@@ -188,7 +188,7 @@ impl Ripples {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Ripples");
-        ui.label("The lake reacting to what moves through it: rings from a bobbing ball, a boat's wake, stones dropping in. Rings reflect off the shore and die away.");
+        ui.label("The lake reacting to what moves through it: rings from a bobbing ball, a boat's wake and trail of foam, stones dropping in. Rings reflect off the shore and die away.");
         ui.separator();
 
         ui.checkbox(&mut self.ball, "Bobbing ball");

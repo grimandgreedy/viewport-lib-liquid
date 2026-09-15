@@ -312,8 +312,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Foam: along the shore, close together at the waterline and thinning
-    // out to none at `foam_depth`, and white water where the flow is fast.
-    // Both drift with the ripples, or are carried along by the flow.
+    // out to none at `foam_depth`; white water where the flow is fast; and
+    // the tracks of things moving through, on a liquid thin enough to froth.
+    // All drift with the ripples, or are carried along by the flow.
     let shore = select(0.0, 1.0 - smoothstep(0.0, foam_depth, depth), foam_depth > 0.0)
         * smoothstep(0.03, 0.2, agitation);
     // White water where the flow is fast, and sooner where it is also
@@ -322,7 +323,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let speed = length(in.flow);
     let broken = smoothstep(0.6, 2.0, shear) * smoothstep(0.4 * rapids, rapids, speed);
     let white = select(0.0, max(smoothstep(rapids, 2.0 * rapids, speed), broken), rapids > 0.0);
-    let band = max(shore, white);
+    let band = max(max(shore, white), ripple.track * liquid.relief.z);
     if band > 0.0 {
         // Where the flow is smooth the foam rides it; where it turns sharply
         // it is carried a shorter way at a time, and where it turns sharpest

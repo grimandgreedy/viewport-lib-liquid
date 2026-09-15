@@ -31,7 +31,7 @@ struct Liquid {
     // The ripple field: world XY of its first cell's centre, cell size and
     // cells a side; no cells when there is none.
     ripples: vec4<f32>,
-    // Relief scale and strength.
+    // Relief scale and strength; z is how much of a track shows as froth.
     relief: vec4<f32>,
     // A film's coverage, thickness in micrometres and patch size; w is the
     // reflectance looking straight down.
