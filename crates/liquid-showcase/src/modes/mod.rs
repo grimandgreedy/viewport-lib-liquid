@@ -91,6 +91,13 @@ impl Modes {
             .set_visible(instance, active == ModeId::Ripples);
     }
 
+    /// A click on the viewport, as a ray from `origin` along unit `dir`.
+    pub fn click(&mut self, active: ModeId, origin: glam::Vec3, dir: glam::Vec3) {
+        if active == ModeId::Ripples {
+            self.ripples.click(origin, dir);
+        }
+    }
+
     /// Advance `active` by one fixed step.
     pub fn step(&mut self, active: ModeId, _dt: f32) {
         match active {

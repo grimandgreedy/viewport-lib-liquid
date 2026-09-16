@@ -1,13 +1,13 @@
 //! Ripples: the lake reacting to what moves through it. A ball bobs and sends
 //! out rings, a boat runs a loop and leaves a wake and a fading trail of foam,
-//! and stones drop in now and then. The rings reflect off the shore and die
-//! away; a thick liquid barely ripples.
+//! stones drop in now and then, and a click on the water drops another. The
+//! rings reflect off the shore and die away; a thick liquid barely ripples.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use eframe::egui;
-use glam::{DVec2, Mat4, Vec2, Vec3};
+use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{Colour, FrameData, Material, NodeId, primitives};
 use viewport_lib_liquid::{
@@ -166,6 +166,20 @@ impl Ripples {
         frame.scene.items_mut::<LiquidItem>().push(item);
     }
 
+    /// Drop a stone where the ray from `origin` along `dir` meets the water.
+    pub fn click(&mut self, origin: Vec3, dir: Vec3) {
+        if dir.z >= -1.0e-4 {
+            return;
+        }
+        let t = (WATER_LEVEL - origin.z) / dir.z;
+        if t <= 0.0 {
+            return;
+        }
+        let hit = origin + dir * t;
+        self.sim
+            .disturb(DVec3::from(hit).truncate(), DROP_RADIUS, DROP_DEPTH);
+    }
+
     pub fn configure(&mut self, key: &str, value: &str) -> Result<(), String> {
         let on = |v: &str| match v {
             "on" => Ok(true),
@@ -188,7 +202,7 @@ impl Ripples {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Ripples");
-        ui.label("The lake reacting to what moves through it: rings from a bobbing ball, a boat's wake and trail of foam, stones dropping in. Rings reflect off the shore and die away.");
+        ui.label("The lake reacting to what moves through it: rings from a bobbing ball, a boat's wake and trail of foam, stones dropping in. Click the water to drop one. Rings reflect off the shore and die away.");
         ui.separator();
 
         ui.checkbox(&mut self.ball, "Bobbing ball");

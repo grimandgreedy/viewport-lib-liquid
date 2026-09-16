@@ -290,6 +290,17 @@ impl eframe::App for App {
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     egui::Color32::WHITE,
                 );
+                // A click (not a drag to look) is passed to the mode as a ray.
+                if response.clicked()
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let ndc = glam::Vec2::new(
+                        (pos.x - rect.left()) / rect.width() * 2.0 - 1.0,
+                        1.0 - (pos.y - rect.top()) / rect.height() * 2.0,
+                    );
+                    let (origin, dir) = self.instance.camera().screen_ray(ndc);
+                    self.modes.click(self.mode, origin, dir);
+                }
                 if response.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 } else if response.hovered() {
