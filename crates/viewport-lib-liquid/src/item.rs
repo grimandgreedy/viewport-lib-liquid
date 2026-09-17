@@ -24,6 +24,10 @@ pub struct LiquidItem {
     /// Ripples and wakes over the surface, from the host's
     /// [`RippleSim`](crate::RippleSim) for this body.
     pub ripples: Option<Arc<RippleField>>,
+    /// How much wind the surface is open to, scaling its drifting fine
+    /// ripples: 1 for open water, 0 for a sheltered pond or a tank, which
+    /// then lies still until something moves it.
+    pub wind: f32,
     /// Scene time in seconds that the waves are drawn at. Pass the same time
     /// to the CPU queries so they answer for the surface on screen.
     pub time: f32,
@@ -38,6 +42,7 @@ impl LiquidItem {
             look: LiquidLook::default(),
             dynamics: Dynamics::default(),
             ripples: None,
+            wind: 1.0,
             time: 0.0,
         }
     }
@@ -60,6 +65,11 @@ impl LiquidItem {
 
     pub fn with_ripples(mut self, field: Arc<RippleField>) -> Self {
         self.ripples = Some(field);
+        self
+    }
+
+    pub fn with_wind(mut self, wind: f32) -> Self {
+        self.wind = wind;
         self
     }
 

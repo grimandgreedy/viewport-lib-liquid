@@ -92,11 +92,12 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
     let f = look.foam_colour;
     u.foam = [f[0], f[1], f[2], look.cover.piece];
     let detail = item.dynamics.apply_detail(look.detail);
+    let wind = item.wind.max(0.0);
     u.detail = [
         detail.scale,
-        detail.strength,
-        detail.drift.x,
-        detail.drift.y,
+        detail.strength * wind,
+        detail.drift.x * wind,
+        detail.drift.y * wind,
     ];
     let e = look.emission;
     u.emission = [e[0], e[1], e[2], look.bubbles.rate];
