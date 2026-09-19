@@ -2,14 +2,14 @@
 //! wake. Each is a hull of points pushed by the surface as it is
 //! drawn, waves and ripples included; the showcase
 //! steps the bodies itself, as a host's physics would. Floating things bob,
-//! so they ripple the water too.
+//! so they ripple the water too. A click on the lake drops another crate.
 
 use std::sync::Arc;
 
 use eframe::egui;
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
-use viewport_lib::{Colour, FrameData, Material, NodeId, primitives};
+use viewport_lib::{Colour, FrameData, Material, MaterialId, MeshId, NodeId, primitives};
 use viewport_lib_liquid::{
     BodyMotion, Disturber, GRAVITY, Hull, LiquidItem, LiquidKind, Patch, RippleField, RippleSim,
     WaveSet,
@@ -43,6 +43,9 @@ const LAKE_CRATES: [[f32; 2]; 5] = [
     [6.8, -1.0],
 ];
 const RAFT_AT: [f32; 2] = [0.5, -1.0];
+
+/// The most crates a click can add.
+const MAX_DROPPED: usize = 8;
 
 struct Body {
     hull: Hull,
@@ -116,6 +119,10 @@ pub struct Floating {
     pub set: WaveSet,
     pub boat: Boat,
     bodies: Vec<Body>,
+    /// How many of `bodies`, from the end, were dropped by clicks.
+    dropped: usize,
+    crate_mesh: MeshId,
+    crate_wood: MaterialId,
     /// The time the bodies have been stepped to.
     time: Option<f32>,
 }
@@ -162,6 +169,9 @@ impl Floating {
             set: wave_ui::calm(),
             boat: Boat::build(instance, device),
             bodies,
+            dropped: 0,
+            crate_mesh,
+            crate_wood,
             time: None,
         }
     }
@@ -187,7 +197,12 @@ impl Floating {
     }
 
     /// Put every body back where it started and still the water.
-    fn reset(&mut self) {
+    fn reset(&mut self, instance: &mut ViewportInstance) {
+        let scene = instance.scene_mut();
+        for body in self.bodies.drain(self.bodies.len() - self.dropped..) {
+            scene.remove(body.node);
+        }
+        self.dropped = 0;
         for body in &mut self.bodies {
             body.motion = body.start;
         }
@@ -199,7 +214,7 @@ impl Floating {
         let mut now = match self.time {
             Some(t) if time >= t => t,
             _ => {
-                self.reset();
+                self.reset(instance);
                 time
             }
         };
@@ -229,6 +244,41 @@ impl Floating {
         frame.scene.items_mut::<LiquidItem>().push(self.lake(time));
     }
 
+    /// Drop a crate from above where the ray from `origin` along `dir` meets
+    /// the lake.
+    pub fn click(&mut self, instance: &mut ViewportInstance, origin: Vec3, dir: Vec3) {
+        if dir.z >= -1.0e-4 {
+            return;
+        }
+        let t = (WATER_LEVEL - origin.z) / dir.z;
+        if t <= 0.0 {
+            return;
+        }
+        let hit = origin + dir * t;
+        if !self
+            .lake(self.time.unwrap_or(0.0))
+            .contains(hit - Vec3::Z * 0.1)
+        {
+            return;
+        }
+        if self.dropped == MAX_DROPPED {
+            let oldest = self.bodies.len() - MAX_DROPPED;
+            let body = self.bodies.remove(oldest);
+            instance.scene_mut().remove(body.node);
+            self.dropped -= 1;
+        }
+        let start = BodyMotion::at(
+            DVec3::new(hit.x as f64, hit.y as f64, WATER_LEVEL as f64 + 2.5),
+            Quat::from_rotation_z(hit.x * 3.0) * Quat::from_rotation_x(0.5),
+        );
+        let node = instance
+            .scene_mut()
+            .add(Some(self.crate_mesh), Mat4::IDENTITY, self.crate_wood);
+        self.bodies
+            .push(Body::new(CRATE, CRATE_DENSITY, [3, 3, 3], start, node));
+        self.dropped += 1;
+    }
+
     pub fn configure(&mut self, key: &str, value: &str) -> Result<(), String> {
         match (key, value) {
             ("boat", "on") => self.boat.on = true,
@@ -247,7 +297,7 @@ impl Floating {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Floating");
-        ui.label("Crates and a raft riding the lake's waves and the boat's wake. Each is pushed by the surface as it is drawn.");
+        ui.label("Crates and a raft riding the lake's waves and the boat's wake. Each is pushed by the surface as it is drawn. Click the lake to drop a crate in.");
         ui.separator();
 
         ui.checkbox(&mut self.boat.on, "Boat");

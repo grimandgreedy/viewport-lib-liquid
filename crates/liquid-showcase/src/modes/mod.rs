@@ -100,9 +100,17 @@ impl Modes {
     }
 
     /// A click on the viewport, as a ray from `origin` along unit `dir`.
-    pub fn click(&mut self, active: ModeId, origin: glam::Vec3, dir: glam::Vec3) {
-        if active == ModeId::Ripples {
-            self.ripples.click(origin, dir);
+    pub fn click(
+        &mut self,
+        active: ModeId,
+        instance: &mut ViewportInstance,
+        origin: glam::Vec3,
+        dir: glam::Vec3,
+    ) {
+        match active {
+            ModeId::Ripples => self.ripples.click(origin, dir),
+            ModeId::Floating => self.floating.click(instance, origin, dir),
+            _ => {}
         }
     }
 

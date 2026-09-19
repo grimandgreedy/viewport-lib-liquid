@@ -299,7 +299,7 @@ impl eframe::App for App {
                         1.0 - (pos.y - rect.top()) / rect.height() * 2.0,
                     );
                     let (origin, dir) = self.instance.camera().screen_ray(ndc);
-                    self.modes.click(self.mode, origin, dir);
+                    self.modes.click(self.mode, &mut self.instance, origin, dir);
                 }
                 if response.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
