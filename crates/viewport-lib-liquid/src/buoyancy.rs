@@ -63,6 +63,30 @@ impl Hull {
         Self { points }
     }
 
+    /// A cylinder of `radius` and `length` along the body's own Z, centred on
+    /// its position: a barrel, a log, a buoy. `across` points span its
+    /// width each way and `along` its length; the points are those of a box
+    /// that fall inside the round, weighted so they hold the cylinder's volume.
+    pub fn cylinder(radius: f32, length: f32, across: u32, along: u32) -> Self {
+        let n = across.max(1);
+        let box_points = Self::boxed(Vec3::new(2.0 * radius, 2.0 * radius, length), [n, n, along]);
+        let inside: Vec<HullPoint> = box_points
+            .points
+            .into_iter()
+            .filter(|p| p.offset.truncate().length() <= radius)
+            .collect();
+        let held: f32 = inside.iter().map(|p| p.volume).sum();
+        let scale = std::f32::consts::PI * radius * radius * length / held.max(f32::EPSILON);
+        let points = inside
+            .into_iter()
+            .map(|p| HullPoint {
+                volume: p.volume * scale,
+                ..p
+            })
+            .collect();
+        Self { points }
+    }
+
     pub fn points(&self) -> &[HullPoint] {
         &self.points
     }
@@ -193,6 +217,38 @@ mod tests {
 
     fn lake() -> LiquidItem {
         LiquidItem::patch(DVec2::ZERO, Vec2::splat(20.0), WaveSet::new(0.0))
+    }
+
+    #[test]
+    fn a_cylinder_holds_its_volume_inside_its_round() {
+        let (radius, length) = (0.4, 1.2);
+        let hull = Hull::cylinder(radius, length, 6, 4);
+        let volume = std::f32::consts::PI * radius * radius * length;
+        assert!((hull.volume() - volume).abs() < 1.0e-4 * volume);
+        for p in hull.points() {
+            assert!(p.offset.truncate().length() <= radius);
+            assert!(p.offset.z.abs() <= 0.5 * length);
+        }
+    }
+
+    #[test]
+    fn a_cylinder_floats_as_deep_as_its_density_says() {
+        // Upright and half as dense as water: half its length under.
+        let hull = Hull::cylinder(0.4, 1.0, 6, 8);
+        let mass = 500.0 * hull.volume();
+        let mut body = BodyMotion::at(DVec3::new(0.0, 0.0, 0.3), Quat::IDENTITY);
+        let dt = 1.0 / 240.0;
+        let item = lake();
+        for _ in 0..(12.0 / dt) as u32 {
+            let push = item.push_on(&hull, &body);
+            body.velocity += (push.force / mass - Vec3::Z * GRAVITY) * dt;
+            body.position += (body.velocity * dt).as_dvec3();
+        }
+        assert!(
+            body.position.z.abs() < 0.02,
+            "middle at {}",
+            body.position.z
+        );
     }
 
     #[test]
