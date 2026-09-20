@@ -12,7 +12,7 @@ use super::look_ui::{self, LookEditor};
 use super::wave_ui;
 use crate::stage::WATER_HALF_EXTENT;
 
-const CELLS: u32 = 256;
+const CELLS: u32 = 384;
 
 pub struct Lake {
     pub set: WaveSet,

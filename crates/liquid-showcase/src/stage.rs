@@ -5,21 +5,33 @@
 //! The basin has a deep end, a shallow end and sloped sides, so the modes
 //! have depth, shore and things under the surface to show.
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 
+use crate::model::{self, Model};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{
     Camera, Colour, EnvironmentLighting, EnvironmentOptions, LightKind, LightSource,
-    LightingSettings, LookAngles, Material, MeshData, Pose, TextureData, primitives,
+    LightingSettings, LookAngles, Material, MeshData, Pose, TextureData, TexturePayload,
+    TextureSlot, primitives,
 };
 
 /// Rest height of the water in the basin.
 pub const WATER_LEVEL: f32 = -0.6;
 
+/// How large the basin is: every distance in and round the lake below is
+/// written for a lake of a third the area and multiplied by this, so the
+/// layout keeps its proportions as the lake grows.
+pub const LAKE_SCALE: f32 = 1.732;
+
 /// Half the width of the water's square, centred on the basin.
-pub const WATER_HALF_EXTENT: f32 = 13.0;
+pub const WATER_HALF_EXTENT: f32 = 13.0 * LAKE_SCALE;
 
 const GROUND_SIZE: f32 = 240.0;
+
+/// The ground's texture repeats every this many metres, turned off the
+/// stage's axes so the repeats do not line up with the views.
+const GROUND_TILE: f32 = 2.5;
+const GROUND_TURN: Vec2 = Vec2::new(0.825, 0.565);
 
 const GROUND_CELLS: u32 = 480;
 
@@ -27,16 +39,24 @@ const GROUND_CELLS: u32 = 480;
 /// deeper towards `-x`.
 pub fn ground_height(x: f32, y: f32) -> f32 {
     let r = basin_radius(x, y);
-    let inside = 1.0 - smoothstep(4.0, 11.0, r);
-    let depth = 1.8 + 1.2 * smoothstep(6.0, -6.0, x);
+    let inside = 1.0 - smoothstep(4.0 * LAKE_SCALE, 11.0 * LAKE_SCALE, r);
+    let depth = 1.8 + 1.2 * smoothstep(6.0 * LAKE_SCALE, -6.0 * LAKE_SCALE, x);
     let floor = 0.12 * (0.7 * x).sin() * (0.5 * y + 0.3).cos();
-    let land = 0.35 * (0.21 * x + 0.4).sin() * (0.17 * y).sin() * smoothstep(11.0, 18.0, r);
+    let land = 0.35
+        * (0.21 * x + 0.4).sin()
+        * (0.17 * y).sin()
+        * smoothstep(11.0 * LAKE_SCALE, 18.0 * LAKE_SCALE, r);
     -depth * inside + floor * inside + land
 }
 
 /// The basin's distance measure: 1 apart along `x`, squeezed along `y`.
 fn basin_radius(x: f32, y: f32) -> f32 {
     (x * x + (y * 1.3) * (y * 1.3)).sqrt()
+}
+
+/// How much `(x, y)` is shore rather than land, from 0 to 1: round the lake.
+fn shore(x: f32, y: f32) -> f32 {
+    1.0 - smoothstep(11.5 * LAKE_SCALE, 14.0 * LAKE_SCALE, basin_radius(x, y))
 }
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -54,7 +74,94 @@ fn ground_mesh() -> MeshData {
         let dy = ground_height(x, y + e) - ground_height(x, y - e);
         *n = Vec3::new(-dx, -dy, 2.0 * e).normalize().to_array();
     }
+    mesh.uvs = Some(
+        mesh.positions
+            .iter()
+            .map(|p| {
+                let uv = GROUND_TURN.rotate(Vec2::new(p[0], p[1])) / GROUND_TILE;
+                [uv.x, uv.y]
+            })
+            .collect(),
+    );
+    mesh.vertex_colours = Some(
+        mesh.positions
+            .iter()
+            .map(|p| ground_tint(p[0], p[1], p[2]))
+            .collect(),
+    );
     mesh
+}
+
+/// What the ground's sandy texture is multiplied by at `(x, y)`, height `z`:
+/// the sand as it is along the water, greener on the land away from it, and
+/// darker where it is wet, under the lake.
+fn ground_tint(x: f32, y: f32, z: f32) -> [f32; 4] {
+    let land = 1.0 - shore(x, y);
+    let wet = 1.0 - smoothstep(WATER_LEVEL - 0.2, WATER_LEVEL + 0.15, z);
+    let grass = Vec3::new(0.62, 0.68, 0.42);
+    let damp = Vec3::new(0.72, 0.7, 0.66);
+    let tint = Vec3::ONE.lerp(grass, land) * Vec3::ONE.lerp(damp, wet);
+    tint.extend(1.0).to_array()
+}
+
+/// Brightness of the sky just above the horizon, as luminance: the level
+/// the stage's sky is kept at, dimmer than sunlit ground.
+const SKY_HORIZON: f32 = 0.32;
+
+/// The sky's brightest, as luminance. The sky image's own sun is cut down to
+/// this: the stage's sun light makes the glint, and a second sun in the
+/// image would make another.
+const SKY_CAP: f32 = 2.5;
+
+/// The sky the water reflects: Poly Haven's partly cloudy Kloofendal sky,
+/// whose sun stands 48 degrees up, close to the stage's. It is scaled so its
+/// horizon is as bright as `SKY_HORIZON`, its sun is capped, and below the
+/// horizon it fades to the stage's dark ground, as the plain gradient does.
+/// That gradient stands in when the image cannot be read.
+fn sky() -> TextureData {
+    let path = model::asset("sky/kloofendal_48d_partly_cloudy_puresky_1k.hdr");
+    let image = viewport_lib_io::loaders::hdr::texture_from_path(&path)
+        .map_err(|e| eprintln!("sky: {}: {e}", path.display()))
+        .ok();
+    let Some(image) = image else {
+        let (px, w, h) = sky_pixels();
+        return TextureData::hdr(w, h, px);
+    };
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let TexturePayload::Rgba32F(mut px) = image.into_payload() else {
+        let (px, w, h) = sky_pixels();
+        return TextureData::hdr(w, h, px);
+    };
+    let luminance = |p: &[f32]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    // The image's top row is the zenith and its middle row the horizon.
+    let band = (h / 2 - 4..h / 2)
+        .flat_map(|y| px[y * w * 4..(y + 1) * w * 4].chunks(4))
+        .map(luminance)
+        .sum::<f32>()
+        / (4 * w) as f32;
+    let scale = SKY_HORIZON / band.max(1.0e-6);
+    for p in px[..h / 2 * w * 4].chunks_mut(4) {
+        let l = luminance(p) * scale;
+        let k = scale * if l > SKY_CAP { SKY_CAP / l } else { 1.0 };
+        for c in &mut p[..3] {
+            *c *= k;
+        }
+    }
+    let row = (h / 2 - 1) * w * 4;
+    let horizon: Vec3 = px[row..row + w * 4]
+        .chunks(4)
+        .map(|p| Vec3::new(p[0], p[1], p[2]))
+        .sum::<Vec3>()
+        / w as f32;
+    let below = Vec3::new(0.11, 0.1, 0.085);
+    for y in h / 2..h {
+        let k = ((y - h / 2) as f32 / (h / 2 - 1).max(1) as f32).powf(0.4);
+        let c = horizon.lerp(below, k);
+        for p in px[y * w * 4..(y + 1) * w * 4].chunks_mut(4) {
+            p[..3].copy_from_slice(&c.to_array());
+        }
+    }
+    TextureData::hdr(w as u32, h as u32, px)
 }
 
 /// A plain sky from a deep zenith to a paler horizon, with darker ground
@@ -160,10 +267,15 @@ impl View {
             return Camera::new(Pose::new(eye.as_dvec3(), look.orientation().as_dquat()));
         }
         let (centre, distance, heading, pitch) = match self {
-            View::Home => (Vec3::new(0.0, 0.0, WATER_LEVEL), 15.0, 0.9, 1.28),
+            View::Home => (
+                Vec3::new(0.0, 0.0, WATER_LEVEL),
+                15.0 * LAKE_SCALE,
+                0.9,
+                1.28,
+            ),
             View::Shore => (lake(4.0, -2.0), 6.5, 0.2, 1.36),
             View::Wade => (lake(3.0, 0.5), 6.5, 1.57, 1.25),
-            View::Ripples => (lake(1.5, 0.5), 11.0, 0.5, 0.95),
+            View::Ripples => (lake(1.5, 0.5), 11.0 * LAKE_SCALE, 0.5, 0.95),
             _ => unreachable!("walking views return above"),
         };
         Camera::orbit(
@@ -176,7 +288,7 @@ impl View {
 
 /// The point `(x, y)` of the lake's layout, on the water.
 fn lake(x: f32, y: f32) -> Vec3 {
-    Vec3::new(x, y, WATER_LEVEL)
+    Vec3::new(x * LAKE_SCALE, y * LAKE_SCALE, WATER_LEVEL)
 }
 
 /// How far above the water a walker's eye is.
@@ -193,7 +305,12 @@ impl View {
         let sun = sun_direction();
         let to_sun = sun.x.atan2(sun.y);
         // On the lake's east shore.
-        let shore = |look: f32| (Vec3::new(10.5, 0.0, WATER_LEVEL + EYE_HEIGHT), look);
+        let shore = |look: f32| {
+            (
+                Vec3::new(10.5 * LAKE_SCALE, 0.0, WATER_LEVEL + EYE_HEIGHT),
+                look,
+            )
+        };
         Some(match self {
             View::WalkLake => shore(-FRAC_PI_2),
             View::WalkLakeSun => shore(to_sun),
@@ -208,15 +325,9 @@ pub fn build(
     device: &viewport_lib::gpu::Device,
     queue: &viewport_lib::gpu::Queue,
 ) {
-    let (sky, w, h) = sky_pixels();
     let env = instance
         .renderer_mut()
-        .upload_environment(
-            device,
-            queue,
-            TextureData::hdr(w, h, sky),
-            EnvironmentOptions::default(),
-        )
+        .upload_environment(device, queue, sky(), EnvironmentOptions::default())
         .expect("sky environment");
     let effects = instance.effects_mut();
     effects.lighting = lighting();
@@ -226,50 +337,144 @@ pub fn build(
     let ground = res
         .upload_mesh_data(device, &ground_mesh())
         .expect("ground mesh");
-    let rock = res
-        .upload_mesh_data(device, &primitives::icosphere(1.0, 2))
-        .expect("rock mesh");
-    let post = res
-        .upload_mesh_data(device, &primitives::cylinder(0.12, 4.0, 16))
-        .expect("post mesh");
-    let earth = res
-        .upload_material(Material::pbr(Colour::srgb_rgb(0.52, 0.45, 0.33), 0.0, 0.92))
-        .expect("earth material");
-    let stone = res
-        .upload_material(Material::pbr(Colour::srgb_rgb(0.42, 0.41, 0.4), 0.0, 0.8))
-        .expect("stone material");
-    let wood = res
-        .upload_material(Material::pbr(Colour::srgb_rgb(0.33, 0.22, 0.13), 0.0, 0.75))
-        .expect("wood material");
-
+    let earth = ground_material(instance, device, queue);
     let scene = instance.scene_mut();
     scene.add(Some(ground), Mat4::IDENTITY, earth);
 
-    // Rocks: on the shore, half in the water, and one under it.
+    // Scanned rocks, each fitted into the unit sphere's box so it is placed
+    // and scaled as a sphere would be.
     let rocks = [
+        Model::load(instance, device, queue, "rock_07/rock_07_1k.gltf"),
+        Model::load(instance, device, queue, "rock_09/rock_09_1k.gltf"),
+    ];
+    let rocks: Vec<Model> = rocks.into_iter().flatten().collect();
+    let rock = |instance: &mut ViewportInstance, i: usize, size: Vec3, turn: Quat, at: Vec3| {
+        if let Some(r) = rocks.get(i % rocks.len().max(1)) {
+            let model = Mat4::from_scale_rotation_translation(size, turn, at);
+            r.add(instance, model * r.unit_along(size));
+        }
+    };
+
+    // Rocks: on the shore, half in the water, and one under it.
+    let shore_rocks = [
         ([7.5, 3.0], [1.4, 1.0, 0.9], 0.4),
         ([-3.0, 6.2], [1.1, 1.3, 0.8], 1.1),
         ([4.0, -4.5], [0.9, 0.8, 0.7], 2.3),
         ([-6.5, -3.0], [1.2, 0.9, 0.6], 0.0),
         ([1.5, 1.0], [0.7, 0.6, 0.5], 0.7),
     ];
-    for ([x, y], scale, spin) in rocks {
+    for (i, ([x, y], scale, spin)) in shore_rocks.into_iter().enumerate() {
+        let (x, y) = (x * LAKE_SCALE, y * LAKE_SCALE);
         let z = ground_height(x, y);
-        let model = Mat4::from_scale_rotation_translation(
-            Vec3::from_array(scale),
+        rock(
+            instance,
+            i,
+            Vec3::from_array(scale) * LAKE_SCALE.sqrt(),
             Quat::from_rotation_z(spin) * Quat::from_rotation_x(0.3 * spin),
             Vec3::new(x, y, z),
         );
-        scene.add(Some(rock), model, stone);
     }
 
-    // A post rising out of the deep end, so the surface has something to
-    // meet.
-    let (px, py) = (-2.5, -1.0);
+    // A post rising out of the middle of the lake, so the surface has
+    // something to meet and a shadow falls across it.
+    let res = instance.resources_mut();
+    let post = res
+        .upload_mesh_data(device, &primitives::cylinder(0.12, 4.0, 16))
+        .expect("post mesh");
+    let wood = res
+        .upload_material(Material::pbr(Colour::srgb_rgb(0.33, 0.22, 0.13), 0.0, 0.75))
+        .expect("wood material");
+    let (px, py) = (0.0, 0.0);
     let base = ground_height(px, py);
-    scene.add(
+    instance.scene_mut().add(
         Some(post),
         Mat4::from_translation(Vec3::new(px, py, base + 2.0)),
         wood,
     );
+}
+
+/// The ground's material: Poly Haven's sandy gravel, tinted per vertex by
+/// `ground_tint`. A plain earth colour stands in when the textures cannot be
+/// read.
+fn ground_material(
+    instance: &mut ViewportInstance,
+    device: &viewport_lib::gpu::Device,
+    queue: &viewport_lib::gpu::Queue,
+) -> viewport_lib::MaterialId {
+    let res = instance.resources_mut();
+    let mut upload = |name: &str, slot: TextureSlot| {
+        let path = model::asset(&format!("sandy_gravel_02/sandy_gravel_02_{name}_1k.jpg"));
+        let mut image = model::image(&path, slot)?;
+        if slot == TextureSlot::Albedo {
+            image = even_out(image);
+        }
+        res.upload_texture(device, queue, image).ok()
+    };
+    let colour = upload("diff", TextureSlot::Albedo);
+    let normal = upload("nor_gl", TextureSlot::Normal);
+    // Ambient occlusion, roughness and metal, packed as glTF packs them.
+    let arm = upload("arm", TextureSlot::MetallicRoughness);
+    let mut material = match colour {
+        Some(_) => Material::pbr(Colour::linear_rgb(1.0, 1.0, 1.0), 0.0, 1.0),
+        None => Material::pbr(Colour::srgb_rgb(0.52, 0.45, 0.33), 0.0, 0.92),
+    };
+    material.set_texture(TextureSlot::Albedo, colour);
+    material.set_texture(TextureSlot::Normal, normal);
+    material.set_texture(TextureSlot::MetallicRoughness, arm);
+    material.set_texture(TextureSlot::Ao, arm);
+    res.upload_material(material).expect("earth material")
+}
+
+/// `image` with its slow changes of brightness taken out, keeping its grain.
+/// The photo is lighter at one edge than the other; repeated across the
+/// ground, that shows as bands. Each texel is divided by the average round
+/// it (wrapping, as the texture tiles) and scaled back to the whole image's.
+fn even_out(image: TextureData) -> TextureData {
+    const CELLS: usize = 8;
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let TexturePayload::Rgba8(px) = image.payload() else {
+        return image;
+    };
+    if w % CELLS != 0 || h % CELLS != 0 {
+        return image;
+    }
+    let (cw, ch) = (w / CELLS, h / CELLS);
+    let mut cells = vec![Vec3::ZERO; CELLS * CELLS];
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            cells[(y / ch) * CELLS + x / cw] +=
+                Vec3::new(px[i] as f32, px[i + 1] as f32, px[i + 2] as f32);
+        }
+    }
+    for c in &mut cells {
+        *c /= (cw * ch) as f32;
+    }
+    let whole = cells.iter().sum::<Vec3>() / cells.len() as f32;
+    // The average round a texel, blended between the cells' middles.
+    let around = |x: usize, y: usize| {
+        let fx = (x as f32 + 0.5) / cw as f32 - 0.5;
+        let fy = (y as f32 + 0.5) / ch as f32 - 0.5;
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (tx, ty) = (fx - x0, fy - y0);
+        let cell = |cx: f32, cy: f32| {
+            let cx = (cx as i32).rem_euclid(CELLS as i32) as usize;
+            let cy = (cy as i32).rem_euclid(CELLS as i32) as usize;
+            cells[cy * CELLS + cx]
+        };
+        let top = cell(x0, y0).lerp(cell(x0 + 1.0, y0), tx);
+        let bottom = cell(x0, y0 + 1.0).lerp(cell(x0 + 1.0, y0 + 1.0), tx);
+        top.lerp(bottom, ty)
+    };
+    let mut out = px.clone();
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let k = whole / around(x, y).max(Vec3::ONE);
+            for c in 0..3 {
+                out[i + c] = (px[i + c] as f32 * k[c]).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    TextureData::srgb(w as u32, h as u32, out)
 }

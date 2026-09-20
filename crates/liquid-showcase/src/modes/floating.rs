@@ -1,5 +1,5 @@
-//! Floating: crates and a raft riding the lake's waves and the boat's
-//! wake. Each is a hull of points pushed by the surface as it is
+//! Floating: crates, barrels and a raft riding the lake's waves and the
+//! boat's wake. Each is a hull of points pushed by the surface as it is
 //! drawn, waves and ripples included; the showcase
 //! steps the bodies itself, as a host's physics would. Floating things bob,
 //! so they ripple the water too. A click on the lake drops another crate.
@@ -19,9 +19,10 @@ use super::boat::Boat;
 use super::look_ui;
 use super::ripples::lake_sim;
 use super::wave_ui;
-use crate::stage::{WATER_HALF_EXTENT, WATER_LEVEL};
+use crate::model::{Model, Placed};
+use crate::stage::{LAKE_SCALE as S, WATER_HALF_EXTENT, WATER_LEVEL};
 
-const CELLS: u32 = 256;
+const CELLS: u32 = 384;
 
 /// Seconds per physics step.
 const SUBSTEP: f32 = 1.0 / 240.0;
@@ -36,13 +37,18 @@ const RAFT_DENSITY: f32 = 600.0;
 
 /// Where the lake's crates start: near the boat's loop but clear of it.
 const LAKE_CRATES: [[f32; 2]; 5] = [
-    [4.0, 0.5],
-    [-4.5, 0.0],
-    [-3.5, 4.4],
-    [2.0, -5.0],
-    [6.8, -1.0],
+    [4.0 * S, 0.5 * S],
+    [-3.0 * S, -2.6 * S],
+    [-3.5 * S, 4.4 * S],
+    [2.0 * S, -5.0 * S],
+    [6.8 * S, -1.0 * S],
 ];
-const RAFT_AT: [f32; 2] = [0.5, -1.0];
+const RAFT_AT: [f32; 2] = [0.5 * S, -2.0 * S];
+
+/// Barrels: where they start, just outside the boat's loop, and how dense an
+/// empty wooden barrel is. Dropped tipped over, they settle on their sides.
+const BARRELS: [[f32; 2]; 2] = [[-2.5 * S, 4.3 * S], [6.0 * S, -4.2 * S]];
+const BARREL_DENSITY: f32 = 300.0;
 
 /// The most crates a click can add.
 const MAX_DROPPED: usize = 8;
@@ -54,8 +60,40 @@ struct Body {
     inertia: Vec3,
     motion: BodyMotion,
     start: BodyMotion,
-    node: NodeId,
+    look: Look,
     size: Vec3,
+}
+
+/// How a body is drawn: one mesh, or a model with the transform that puts
+/// its middle at the body's position.
+enum Look {
+    Mesh(NodeId),
+    Model(Placed, Mat4),
+}
+
+impl Look {
+    fn place(&self, instance: &mut ViewportInstance, model: Mat4) {
+        match self {
+            Look::Mesh(node) => instance.scene_mut().set_local_transform(*node, model),
+            Look::Model(placed, fit) => placed.place(instance, model * *fit),
+        }
+    }
+
+    fn set_visible(&self, instance: &mut ViewportInstance, visible: bool) {
+        match self {
+            Look::Mesh(node) => instance.scene_mut().set_visible(*node, visible),
+            Look::Model(placed, _) => placed.set_visible(instance, visible),
+        }
+    }
+
+    fn remove(&self, instance: &mut ViewportInstance) {
+        match self {
+            Look::Mesh(node) => {
+                instance.scene_mut().remove(*node);
+            }
+            Look::Model(placed, _) => placed.set_visible(instance, false),
+        }
+    }
 }
 
 impl Body {
@@ -73,8 +111,24 @@ impl Body {
             inertia,
             motion: start,
             start,
-            node,
+            look: Look::Mesh(node),
             size,
+        }
+    }
+
+    /// A cylinder of `radius` and `length` along its own Z, drawn as `look`.
+    fn cylinder(radius: f32, length: f32, density: f32, start: BodyMotion, look: Look) -> Self {
+        let hull = Hull::cylinder(radius, length, 5, 5);
+        let mass = density * hull.volume();
+        let across = mass * (3.0 * radius * radius + length * length) / 12.0;
+        Self {
+            hull,
+            mass,
+            inertia: Vec3::new(across, across, 0.5 * mass * radius * radius),
+            motion: start,
+            start,
+            look,
+            size: Vec3::new(2.0 * radius, 2.0 * radius, length),
         }
     }
 
@@ -128,7 +182,11 @@ pub struct Floating {
 }
 
 impl Floating {
-    pub fn build(instance: &mut ViewportInstance, device: &viewport_lib::gpu::Device) -> Self {
+    pub fn build(
+        instance: &mut ViewportInstance,
+        device: &viewport_lib::gpu::Device,
+        queue: &viewport_lib::gpu::Queue,
+    ) -> Self {
         let res = instance.resources_mut();
         let crate_mesh = res
             .upload_mesh_data(device, &primitives::cuboid(CRATE.x, CRATE.y, CRATE.z))
@@ -162,6 +220,26 @@ impl Floating {
         );
         let node = scene.add(Some(raft_mesh), Mat4::IDENTITY, logs);
         bodies.push(Body::new(RAFT, RAFT_DENSITY, [6, 4, 2], start, node));
+        if let Some(barrel) = Model::load(
+            instance,
+            device,
+            queue,
+            "wine_barrel_01/wine_barrel_01_1k.gltf",
+        ) && let Some((lo, hi)) = barrel.bounds(|_| true)
+        {
+            let radius = 0.5 * (hi.x - lo.x).max(hi.y - lo.y);
+            let length = hi.z - lo.z;
+            // The body's position is the barrel's middle.
+            let fit = Mat4::from_translation(-0.5 * (lo + hi));
+            for (i, [x, y]) in BARRELS.into_iter().enumerate() {
+                let start = BodyMotion::at(
+                    DVec3::new(x as f64, y as f64, WATER_LEVEL as f64 + 0.3),
+                    Quat::from_rotation_z(1.3 * i as f32) * Quat::from_rotation_x(1.2),
+                );
+                let look = Look::Model(barrel.add(instance, Mat4::IDENTITY), fit);
+                bodies.push(Body::cylinder(radius, length, BARREL_DENSITY, start, look));
+            }
+        }
         Self {
             sim: lake_sim(),
             field: None,
@@ -177,9 +255,8 @@ impl Floating {
     }
 
     pub fn set_visible(&self, instance: &mut ViewportInstance, visible: bool) {
-        let scene = instance.scene_mut();
         for body in &self.bodies {
-            scene.set_visible(body.node, visible);
+            body.look.set_visible(instance, visible);
         }
         self.boat.set_visible(instance, visible);
     }
@@ -198,9 +275,8 @@ impl Floating {
 
     /// Put every body back where it started and still the water.
     fn reset(&mut self, instance: &mut ViewportInstance) {
-        let scene = instance.scene_mut();
         for body in self.bodies.drain(self.bodies.len() - self.dropped..) {
-            scene.remove(body.node);
+            body.look.remove(instance);
         }
         self.dropped = 0;
         for body in &mut self.bodies {
@@ -234,9 +310,8 @@ impl Floating {
 
         self.set_visible(instance, true);
         self.boat.place(instance, time);
-        let scene = instance.scene_mut();
         for body in &self.bodies {
-            scene.set_local_transform(body.node, body.model());
+            body.look.place(instance, body.model());
         }
     }
 
@@ -264,7 +339,7 @@ impl Floating {
         if self.dropped == MAX_DROPPED {
             let oldest = self.bodies.len() - MAX_DROPPED;
             let body = self.bodies.remove(oldest);
-            instance.scene_mut().remove(body.node);
+            body.look.remove(instance);
             self.dropped -= 1;
         }
         let start = BodyMotion::at(
@@ -297,7 +372,7 @@ impl Floating {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Floating");
-        ui.label("Crates and a raft riding the lake's waves and the boat's wake. Each is pushed by the surface as it is drawn. Click the lake to drop a crate in.");
+        ui.label("Crates, barrels and a raft riding the lake's waves and the boat's wake. Each is pushed by the surface as it is drawn. Click the lake to drop a crate in.");
         ui.separator();
 
         ui.checkbox(&mut self.boat.on, "Boat");

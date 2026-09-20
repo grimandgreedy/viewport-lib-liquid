@@ -87,7 +87,7 @@ impl Modes {
         Self {
             lake: lake::Lake::default(),
             ripples: ripples::Ripples::build(instance, device),
-            floating: floating::Floating::build(instance, device),
+            floating: floating::Floating::build(instance, device, queue),
         }
     }
 

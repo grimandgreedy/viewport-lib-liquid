@@ -9,12 +9,14 @@ use viewport_lib_liquid::Disturber;
 
 use crate::stage::WATER_LEVEL;
 
-/// The loop: an ellipse about the basin's middle.
-const LOOP: [f32; 2] = [5.5, 3.8];
+/// The loop: an ellipse east of the basin's middle, its south side passing
+/// the rocks there.
+const LOOP: [f32; 2] = [8.0, 6.0];
+const LOOP_CENTRE: Vec3 = Vec3::new(3.0, 0.0, 0.0);
 
 /// The hull's length, bow to stern, and its beam.
-const HULL_LENGTH: f32 = 1.9;
-const HULL_BEAM: f32 = 0.76;
+const HULL_LENGTH: f32 = 5.25;
+const HULL_BEAM: f32 = 1.8;
 
 pub struct Boat {
     node: NodeId,
@@ -50,7 +52,7 @@ impl Boat {
         let around = (0.5 * (a * a + b * b)).sqrt();
         let w = self.speed / around;
         let th = w * time;
-        let p = Vec3::new(a * th.cos(), b * th.sin(), WATER_LEVEL);
+        let p = LOOP_CENTRE + Vec3::new(a * th.cos(), b * th.sin(), WATER_LEVEL);
         let v = Vec3::new(-a * w * th.sin(), b * w * th.cos(), 0.0);
         (p, v.y.atan2(v.x), v)
     }
@@ -63,7 +65,7 @@ impl Boat {
         }
         let (p, heading, v) = self.at(time);
         let along = Vec3::new(heading.cos(), heading.sin(), 0.0);
-        [(0.6, 0.3), (0.0, 0.38), (-0.6, 0.3)]
+        [(1.65, 0.45), (0.0, 0.6), (-1.65, 0.45)]
             .into_iter()
             .map(|(offset, radius)| Disturber {
                 position: (p + along * offset).as_dvec3(),

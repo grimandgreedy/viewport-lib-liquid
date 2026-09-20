@@ -13,6 +13,8 @@ viewport-lib-liquid.workspace = true
 viewport-lib = { workspace = true, features = ["wgpu27", "egui-adapter"] }
 glam.workspace = true
 eframe = { version = "=0.33.3", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
+# The models, ground textures and sky in assets/, from glTF, JPEG, PNG and HDR files.
+viewport-lib-io = { version = "0.10", default-features = false, features = ["gltf", "jpeg", "png", "hdr"] }
 # A device for the frame dump, which runs without a window.
 pollster = "0.4"
 png = "0.18"

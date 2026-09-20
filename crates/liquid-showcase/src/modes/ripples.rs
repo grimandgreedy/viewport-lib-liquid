@@ -17,12 +17,12 @@ use viewport_lib_liquid::{
 use super::boat::Boat;
 use super::look_ui;
 use super::wave_ui;
-use crate::stage::{self, WATER_HALF_EXTENT, WATER_LEVEL};
+use crate::stage::{self, LAKE_SCALE, WATER_HALF_EXTENT, WATER_LEVEL};
 
-const CELLS: u32 = 256;
+const CELLS: u32 = 384;
 
 /// Where the ball bobs, and how.
-const BALL_AT: [f32; 2] = [2.5, -1.2];
+const BALL_AT: [f32; 2] = [2.5 * LAKE_SCALE, -1.2 * LAKE_SCALE];
 const BALL_RADIUS: f32 = 0.35;
 const BALL_RISE: f32 = 0.16;
 const BALL_HZ: f32 = 0.8;
@@ -49,8 +49,9 @@ pub struct Ripples {
 pub fn lake_sim() -> RippleSim {
     RippleSim::new(
         RippleSettings {
-            cells: 288,
-            cell_size: 0.09,
+            // Wide enough to cover the lake's water.
+            cells: 384,
+            cell_size: 0.12,
             level: WATER_LEVEL,
         },
         DVec2::ZERO,

@@ -10,6 +10,7 @@
 mod app;
 mod clock;
 mod dump;
+mod model;
 mod modes;
 mod stage;
 
