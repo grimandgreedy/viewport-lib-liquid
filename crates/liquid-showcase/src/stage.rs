@@ -1,6 +1,6 @@
 //! The scene every mode shares: a basin cut into rolling ground, rocks on the
-//! shore and in the water, and a post standing in the middle, under a
-//! daylight sky.
+//! shore and in the water, a post standing in the middle, and a wooden pier
+//! running out into the deep end, under a daylight sky.
 //!
 //! The basin has a deep end, a shallow end and sloped sides, so the modes
 //! have depth, shore and things under the surface to show.
@@ -33,6 +33,11 @@ const GROUND_SIZE: f32 = 240.0;
 const GROUND_TILE: f32 = 2.5;
 const GROUND_TURN: Vec2 = Vec2::new(0.825, 0.565);
 
+/// The pier: where its shore end stands, and its deck's height. It runs east
+/// from the west shore into the deep end, clear of the boat's loop.
+const PIER_START: [f32; 2] = [-27.5, 0.6 * LAKE_SCALE];
+const PIER_DECK: f32 = WATER_LEVEL + 0.8;
+const PIER_ROWS: u32 = 2;
 const GROUND_CELLS: u32 = 480;
 
 /// Ground height at `(x, y)`: rolling land with an oval basin at the origin,
@@ -375,6 +380,8 @@ pub fn build(
         );
     }
 
+    pier(instance, device, queue);
+
     // A post rising out of the middle of the lake, so the surface has
     // something to meet and a shadow falls across it.
     let res = instance.resources_mut();
@@ -423,6 +430,45 @@ fn ground_material(
     material.set_texture(TextureSlot::MetallicRoughness, arm);
     material.set_texture(TextureSlot::Ao, arm);
     res.upload_material(material).expect("earth material")
+}
+
+/// The pier: rows of three sections of Poly Haven's modular wooden pier, end
+/// to end, from the west shore out over the deep end, its legs standing in
+/// the water.
+fn pier(
+    instance: &mut ViewportInstance,
+    device: &viewport_lib::gpu::Device,
+    queue: &viewport_lib::gpu::Queue,
+) {
+    let Some(kit) = Model::load(
+        instance,
+        device,
+        queue,
+        "modular_wooden_pier/modular_wooden_pier_1k.gltf",
+    ) else {
+        return;
+    };
+    let section = |name: &str| {
+        ["section_01", "section_02", "section_03"]
+            .iter()
+            .any(|s| name.ends_with(s))
+    };
+    let (Some((lo, hi)), Some((_, deck))) =
+        (kit.bounds(section), kit.bounds(|n| n.ends_with("planks")))
+    else {
+        return;
+    };
+    // The kit lays its sections out in a row along +Y; turned a quarter, the
+    // row runs east, from its south end at the shore. Two rows end to end
+    // reach out over the deep end.
+    let shore_end = Vec3::new(0.5 * (lo.x + hi.x), lo.y, deck.z);
+    let row = hi.y - lo.y;
+    for k in 0..PIER_ROWS {
+        let model = Mat4::from_translation(Vec2::from(PIER_START).extend(PIER_DECK))
+            * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_2)
+            * Mat4::from_translation(Vec3::Y * row * k as f32 - shore_end);
+        kit.add_some(instance, model, section);
+    }
 }
 
 /// `image` with its slow changes of brightness taken out, keeping its grain.

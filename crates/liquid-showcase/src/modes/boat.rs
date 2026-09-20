@@ -9,8 +9,9 @@ use viewport_lib_liquid::Disturber;
 
 use crate::stage::WATER_LEVEL;
 
-/// The loop: an ellipse east of the basin's middle, its south side passing
-/// the rocks there.
+/// The loop: an ellipse east of the basin's middle. Its west end, at
+/// `x = -5`, keeps the boat about three metres clear of the pier's end, and
+/// its south side passes the rocks there.
 const LOOP: [f32; 2] = [8.0, 6.0];
 const LOOP_CENTRE: Vec3 = Vec3::new(3.0, 0.0, 0.0);
 
