@@ -6,6 +6,12 @@ const LIQUID_REFLECT_STEPS: u32 = 32u;
 const LIQUID_REFLECT_REFINE: u32 = 5u;
 const LIQUID_REFLECT_START: f32 = 0.05;
 const LIQUID_REFLECT_RANGE: f32 = 40.0;
+// How deep anything on screen is taken to be. A ray reflected up towards the
+// underside of something standing on the water passes behind its front on
+// screen; within this depth that counts as a hit and shows the front, which
+// is the nearest the screen has to the underside. Too small, and a gap of
+// sky opens between a thing and its reflection.
+const LIQUID_REFLECT_THICKNESS: f32 = 1.0;
 
 // Where `p` (relative to the world origin) is on screen: pixel (xy), depth
 // (z), and w zero when it is behind the eye or off screen.
@@ -49,7 +55,7 @@ fn liquid_scene_reflection(origin: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
         let gap = liquid_behind_scene(p, s);
         // Passed just behind a surface: a hit. Far behind one, the ray went
         // round the back of something, where the screen has nothing to show.
-        if gap >= 0.0 && gap < max(0.3, (far - near) * 2.0) {
+        if gap >= 0.0 && gap < max(LIQUID_REFLECT_THICKNESS, (far - near) * 2.0) {
             hit = true;
             break;
         }

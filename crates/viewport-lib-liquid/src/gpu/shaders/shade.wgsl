@@ -226,12 +226,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let behind = scene_point(pixel, d_behind);
     let depth = max(in.world_rel.z - behind.z, 0.0);
 
-    // Refraction: look at the scene through a pixel offset along the surface
-    // normal as the camera sees it, more where the liquid is deeper and less
-    // with distance. Only what is under the surface can be seen through it,
-    // so an offset landing on anything in front of the surface or above the
-    // waterline falls back to no offset.
-    let n_view = (camera.view * vec4<f32>(n, 0.0)).xy;
+    // Refraction: look at the scene through a pixel offset by the surface's
+    // tilt as the camera sees it, more where the liquid is deeper and less
+    // with distance. Only the tilt bends the view, so flat water shifts
+    // nothing from any angle. Only what is under the surface can be seen
+    // through it, so an offset landing on anything in front of the surface
+    // or above the waterline falls back to no offset.
+    let flat = select(surface, -surface, under);
+    let n_view = (camera.view * vec4<f32>(n - flat, 0.0)).xy;
     let bend = refraction * min(depth, 1.0) / max(length(to_eye), 1.0);
     var refracted = pixel + vec2<f32>(n_view.x, -n_view.y) * bend * scene_size().y;
     var d_refracted = scene_depth_at(refracted);

@@ -196,7 +196,10 @@ impl Ripples {
             ("preset", "calm") => self.set = wave_ui::calm(),
             ("preset", "choppy") => self.set = wave_ui::choppy(),
             ("preset", "swell") => self.set = wave_ui::swell(),
-            _ => return Err(format!("ripples has no option {key}={value}")),
+            _ => {
+                return look_ui::configure(&mut self.kind.look, key, value)
+                    .unwrap_or_else(|| Err(format!("ripples has no option {key}={value}")));
+            }
         }
         Ok(())
     }

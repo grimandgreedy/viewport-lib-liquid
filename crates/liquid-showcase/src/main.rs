@@ -27,7 +27,7 @@ With no arguments, opens the showcase window.
   --frames <n>     how many frames to save (default 180, three seconds)
   --dir <path>     where to save them (default dump/<mode>)
   --size <w>x<h>   frame size in pixels (default 1280x720)
-  --view <name>    camera framing: home, shore, wade, ripples, walk-lake or walk-lake-sun (default: the mode's own)
+  --view <name>    camera framing: home, shore, wade, ripples, ripples-ball, close, walk-lake or walk-lake-sun (default: the mode's own)
   --sweep <rad>    how far the camera turns each second (default 0.15)
   --set <k>=<v>    a mode setting, such as preset=choppy or boat=off; repeatable
 ";

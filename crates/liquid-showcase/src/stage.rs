@@ -233,6 +233,10 @@ pub enum View {
     /// Over the lake from its south-east shore, high enough to see a wake's
     /// shape.
     Ripples,
+    /// Close to the bobbing ball in the Ripples mode, low over the water.
+    RipplesBall,
+    /// A couple of metres from the water, looking down into it.
+    Close,
     /// A person standing at the lake's east shore, the eye 1.8 m above the
     /// water, looking across it (west) and towards the sun.
     WalkLake,
@@ -240,11 +244,13 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 6] = [
+    pub const ALL: [View; 8] = [
         View::Home,
         View::Shore,
         View::Wade,
         View::Ripples,
+        View::RipplesBall,
+        View::Close,
         View::WalkLake,
         View::WalkLakeSun,
     ];
@@ -255,6 +261,8 @@ impl View {
             View::Shore => "shore",
             View::Wade => "wade",
             View::Ripples => "ripples",
+            View::RipplesBall => "ripples-ball",
+            View::Close => "close",
             View::WalkLake => "walk-lake",
             View::WalkLakeSun => "walk-lake-sun",
         }
@@ -281,6 +289,8 @@ impl View {
             View::Shore => (lake(4.0, -2.0), 6.5, 0.2, 1.36),
             View::Wade => (lake(3.0, 0.5), 6.5, 1.57, 1.25),
             View::Ripples => (lake(1.5, 0.5), 11.0 * LAKE_SCALE, 0.5, 0.95),
+            View::RipplesBall => (lake(2.5, -1.2), 3.0, 0.5, 1.3),
+            View::Close => (lake(0.5, -1.5), 2.0, 0.5, 1.0),
             _ => unreachable!("walking views return above"),
         };
         Camera::orbit(
