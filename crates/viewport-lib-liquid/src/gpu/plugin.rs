@@ -10,6 +10,7 @@ use viewport_lib::plugin_api::{
 };
 use viewport_lib::{Candela, Colour, LightSource, Severity};
 
+use super::field_map::FieldMaps;
 use super::grid::{GeometryCache, GeometryKey};
 use super::packing::pack;
 use super::pipeline::{ItemSlot, LiquidGpu};
@@ -47,12 +48,16 @@ fn glow_light(item: &LiquidItem) -> Option<LightSource> {
     let peak = r.max(g).max(b);
     let rest = match &item.surface {
         LiquidSurface::Patch(_) => item.waves.level as f64,
+        LiquidSurface::Field(field) => field.sample(centre).map_or(0.0, |s| s.height as f64),
     };
     let position = DVec3::new(centre.x, centre.y, rest + 0.4 * size as f64);
     let mut light = LightSource::point_candela(position, Candela(intensity), 4.0 * size, size);
     light.colour = Colour::linear_rgb(r / peak, g / peak, b / peak);
     Some(light)
 }
+
+/// The most grid cells a side a height field is drawn with.
+const MAX_FIELD_CELLS: u32 = 512;
 
 /// Candela per unit of luminance and square world unit of glowing surface.
 const GLOW_LIGHT_SCALE: f32 = 3.0;
@@ -80,6 +85,7 @@ pub struct LiquidPlugin {
     geometry: GeometryCache,
     targets: TargetCache,
     ripples: Option<RippleMaps>,
+    fields: Option<FieldMaps>,
     /// Uniform slots, one per drawn item, kept across frames.
     slots: Vec<ItemSlot>,
     draws: Vec<Draw>,
@@ -187,6 +193,7 @@ impl ItemTypePlugin for LiquidPlugin {
         self.sample_count = resources.opaque_target_desc().sample_count;
         self.gpu = Some(LiquidGpu::new(device, resources));
         self.ripples = Some(RippleMaps::new(device));
+        self.fields = Some(FieldMaps::new(device));
     }
 
     fn prepare(
@@ -198,7 +205,9 @@ impl ItemTypePlugin for LiquidPlugin {
     ) -> Vec<gpu::CommandBuffer> {
         self.draws.clear();
         self.issued.store(0, Ordering::Relaxed);
-        let (Some(gpu), Some(ripples)) = (&self.gpu, &mut self.ripples) else {
+        let (Some(gpu), Some(ripples), Some(fields)) =
+            (&self.gpu, &mut self.ripples, &mut self.fields)
+        else {
             return Vec::new();
         };
         if self.sample_count != 1 {
@@ -211,13 +220,27 @@ impl ItemTypePlugin for LiquidPlugin {
         let origin = ctx.world_origin();
         self.geometry.begin_frame();
         ripples.begin_frame(queue);
+        fields.begin_frame(queue);
         for item in items.of::<LiquidItem>() {
             if item.settings.hidden {
                 continue;
             }
             let geometry = match &item.surface {
                 LiquidSurface::Patch(patch) => self.geometry.grid(device, patch.cells),
+                // A cell of grid per cell of field, up to a limit.
+                LiquidSurface::Field(field) => {
+                    let cells = field.cols().max(field.rows()).min(MAX_FIELD_CELLS);
+                    self.geometry.grid(device, cells)
+                }
             };
+            let field = match &item.surface {
+                LiquidSurface::Field(field) => {
+                    fields.upload(device, queue, field);
+                    Some(field.id())
+                }
+                _ => None,
+            };
+            let field = fields.map(field);
             if let Some(field) = &item.ripples {
                 ripples.upload(device, queue, field);
             }
@@ -225,9 +248,9 @@ impl ItemTypePlugin for LiquidPlugin {
             let slot = self.draws.len();
             if slot == self.slots.len() {
                 self.slots
-                    .push(gpu.item_slot(device, map, &ripples.sampler));
+                    .push(gpu.item_slot(device, map, field, &ripples.sampler));
             } else {
-                gpu.bind_ripples(device, &mut self.slots[slot], map, &ripples.sampler);
+                gpu.bind_maps(device, &mut self.slots[slot], map, field, &ripples.sampler);
             }
             queue.write_buffer(
                 &self.slots[slot].buffer,
@@ -281,7 +304,8 @@ impl ItemTypePlugin for LiquidPlugin {
     fn resident_bytes(&self) -> u64 {
         let slots = self.slots.iter().map(|s| s.buffer.size()).sum::<u64>();
         let ripples = self.ripples.as_ref().map_or(0, RippleMaps::bytes);
-        self.geometry.bytes() + self.targets.bytes() + slots + ripples
+        let fields = self.fields.as_ref().map_or(0, FieldMaps::bytes);
+        self.geometry.bytes() + self.targets.bytes() + slots + ripples + fields
     }
 }
 

@@ -14,8 +14,9 @@
 //! `frame.scene.items_mut::<LiquidItem>()`. Without `gpu` the crate holds only
 //! the data types and the CPU queries.
 //!
-//! A body's surface is a [`Patch`]: a still lake or pool, moved by its waves.
-//! How it looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
+//! A body's surface is a [`Patch`] (a still lake or pool, moved by its waves),
+//! or a [`HeightField`] the host writes (a tide, a solver's output). How it
+//! looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
 //!
 //! Something floating is a [`Hull`] of points; [`LiquidItem::push_on`] gives
 //! the force and turn the liquid puts on it, for the host's physics to apply.
@@ -25,6 +26,7 @@
 //! drawn on the body's item and answers the same queries.
 
 mod buoyancy;
+mod field;
 mod item;
 mod kind;
 mod look;
@@ -36,6 +38,7 @@ pub mod waves;
 mod gpu;
 
 pub use buoyancy::{BodyMotion, GRAVITY, Hull, HullPoint, LiquidPush};
+pub use field::{FieldSample, HeightField};
 pub use item::LiquidItem;
 pub use kind::{Dynamics, LiquidKind};
 pub use look::{Bubbles, Cover, Film, LiquidLook, Relief, SurfaceDetail, glow};

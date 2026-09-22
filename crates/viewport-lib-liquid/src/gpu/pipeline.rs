@@ -9,6 +9,7 @@
 use viewport_lib::gpu;
 use viewport_lib::plugin_api::{PluginResources, builders, depth, shared_wgsl};
 
+use super::field_map::FieldMap;
 use super::grid::FlowVertex;
 use super::packing::LiquidUniform;
 use super::ripple_map::RippleMap;
@@ -111,6 +112,17 @@ impl LiquidGpu {
                 builders::uniform_entry(0, gpu::ShaderStages::VERTEX_FRAGMENT),
                 builders::texture_entry(1, gpu::ShaderStages::VERTEX_FRAGMENT),
                 builders::sampler_entry(2, gpu::ShaderStages::VERTEX_FRAGMENT),
+                // The height field: full floats, read cell by cell.
+                gpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: gpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: gpu::BindingType::Texture {
+                        sample_type: gpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: gpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let scene_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
@@ -198,11 +210,12 @@ impl LiquidGpu {
         }
     }
 
-    /// A uniform buffer for one item, bound with `ripples`.
+    /// A uniform buffer for one item, bound with `ripples` and `field`.
     pub fn item_slot(
         &self,
         device: &gpu::Device,
         ripples: &RippleMap,
+        field: &FieldMap,
         sampler: &gpu::Sampler,
     ) -> ItemSlot {
         let buffer = device.create_buffer(&gpu::BufferDescriptor {
@@ -211,25 +224,27 @@ impl LiquidGpu {
             usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = self.item_bind_group(device, &buffer, ripples, sampler);
+        let bind_group = self.item_bind_group(device, &buffer, ripples, field, sampler);
         ItemSlot {
             buffer,
             bind_group,
-            bound: ripples.serial,
+            bound: (ripples.serial, field.serial),
         }
     }
 
-    /// Bind `slot` with `ripples`, if it is not already.
-    pub fn bind_ripples(
+    /// Bind `slot` with `ripples` and `field`, if it is not already.
+    pub fn bind_maps(
         &self,
         device: &gpu::Device,
         slot: &mut ItemSlot,
         ripples: &RippleMap,
+        field: &FieldMap,
         sampler: &gpu::Sampler,
     ) {
-        if slot.bound != ripples.serial {
-            slot.bind_group = self.item_bind_group(device, &slot.buffer, ripples, sampler);
-            slot.bound = ripples.serial;
+        let bound = (ripples.serial, field.serial);
+        if slot.bound != bound {
+            slot.bind_group = self.item_bind_group(device, &slot.buffer, ripples, field, sampler);
+            slot.bound = bound;
         }
     }
 
@@ -238,6 +253,7 @@ impl LiquidGpu {
         device: &gpu::Device,
         buffer: &gpu::Buffer,
         ripples: &RippleMap,
+        field: &FieldMap,
         sampler: &gpu::Sampler,
     ) -> gpu::BindGroup {
         device.create_bind_group(&gpu::BindGroupDescriptor {
@@ -255,6 +271,10 @@ impl LiquidGpu {
                 gpu::BindGroupEntry {
                     binding: 2,
                     resource: gpu::BindingResource::Sampler(sampler),
+                },
+                gpu::BindGroupEntry {
+                    binding: 3,
+                    resource: gpu::BindingResource::TextureView(&field.view),
                 },
             ],
         })
@@ -297,8 +317,8 @@ impl LiquidGpu {
 pub(crate) struct ItemSlot {
     pub buffer: gpu::Buffer,
     pub bind_group: gpu::BindGroup,
-    /// The serial of the ripple map the bind group holds.
-    bound: u64,
+    /// The serials of the ripple and field maps the bind group holds.
+    bound: (u64, u64),
 }
 
 #[cfg(test)]

@@ -1,6 +1,10 @@
 //! Where a body's surface comes from.
 
+use std::sync::Arc;
+
 use glam::{DVec2, Vec2};
+
+use crate::field::HeightField;
 
 /// The shape a liquid's surface is drawn over. The waves move it; this says
 /// where it is and how finely it is tessellated.
@@ -9,6 +13,10 @@ pub enum LiquidSurface {
     /// A flat rectangle at the waves' rest level, displaced by the waves. The
     /// liquid does not flow.
     Patch(Patch),
+    /// A height and flow over a grid that the host writes, such as a tide
+    /// or a solver's output. The waves move it about its heights; their rest
+    /// level is not used.
+    Field(Arc<HeightField>),
 }
 
 impl LiquidSurface {
@@ -16,6 +24,7 @@ impl LiquidSurface {
     pub fn bounds(&self) -> (DVec2, Vec2) {
         match self {
             LiquidSurface::Patch(patch) => (patch.centre, patch.half_extent),
+            LiquidSurface::Field(field) => field.bounds(),
         }
     }
 }
@@ -23,6 +32,12 @@ impl LiquidSurface {
 impl From<Patch> for LiquidSurface {
     fn from(patch: Patch) -> Self {
         LiquidSurface::Patch(patch)
+    }
+}
+
+impl From<Arc<HeightField>> for LiquidSurface {
+    fn from(field: Arc<HeightField>) -> Self {
+        LiquidSurface::Field(field)
     }
 }
 

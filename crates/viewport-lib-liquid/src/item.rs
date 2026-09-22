@@ -106,6 +106,21 @@ impl LiquidItem {
                     .contains(rest.as_dvec2())
                     .then(|| waves.surface_at(xy, self.time))
             }
+            LiquidSurface::Field(field) => {
+                let rest = waves.rest_at(xy, self.time).as_dvec2();
+                let f = field.sample(rest)?;
+                let w = WaveSet {
+                    level: 0.0,
+                    ..waves
+                }
+                .surface_at(xy, self.time);
+                let n = w.normal;
+                Some(SurfaceSample {
+                    height: f.height + w.height,
+                    normal: Vec3::new(n.x - f.slope.x * n.z, n.y - f.slope.y * n.z, n.z)
+                        .normalize(),
+                })
+            }
         }
     }
 
@@ -120,6 +135,7 @@ impl LiquidItem {
     pub fn flow_at(&self, xy: Vec2) -> Option<Vec2> {
         match &self.surface {
             LiquidSurface::Patch(patch) => patch.contains(xy.as_dvec2()).then_some(Vec2::ZERO),
+            LiquidSurface::Field(field) => field.sample(xy.as_dvec2()).map(|s| s.flow),
         }
     }
 }
@@ -127,6 +143,26 @@ impl LiquidItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_answers_for_its_own_heights_and_flow() {
+        use crate::field::HeightField;
+        // Two metres a side, rising a metre along X, flowing along Y.
+        let heights = (0..3).flat_map(|_| [1.0, 1.5, 2.0]).collect();
+        let mut field = HeightField::new(DVec2::new(10.0, 10.0), 1.0, 3, 3, heights);
+        field.flow_mut().fill(Vec2::Y);
+        let item = LiquidItem::new(Arc::new(field).into(), WaveSet::new(-50.0));
+        let s = item
+            .surface_at(Vec2::new(10.5, 11.0))
+            .expect("on the field");
+        assert!((s.height - 1.25).abs() < 1.0e-5, "{}", s.height);
+        assert!(s.normal.x < -0.4 && s.normal.z > 0.8, "{}", s.normal);
+        assert!((item.depth_at(Vec3::new(11.0, 11.0, 0.5)).unwrap() - 1.0).abs() < 1.0e-5);
+        assert_eq!(item.flow_at(Vec2::new(11.0, 11.0)), Some(Vec2::Y));
+        assert!(item.surface_at(Vec2::new(13.0, 11.0)).is_none());
+        let (centre, half) = item.surface.bounds();
+        assert_eq!((centre, half), (DVec2::new(11.0, 11.0), Vec2::ONE));
+    }
 
     #[test]
     fn flow_is_zero_on_a_patch() {

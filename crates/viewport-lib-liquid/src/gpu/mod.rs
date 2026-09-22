@@ -1,6 +1,7 @@
 //! Drawing liquid on the GPU: the item type, its pipeline and shaders, and the
 //! one-call installer.
 
+mod field_map;
 mod grid;
 mod install;
 mod packing;
