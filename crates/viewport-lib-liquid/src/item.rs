@@ -106,6 +106,16 @@ impl LiquidItem {
                     .contains(rest.as_dvec2())
                     .then(|| waves.surface_at(xy, self.time))
             }
+            LiquidSurface::Ocean(field) => {
+                let o = field.surface_at(xy.as_dvec2());
+                let w = waves.surface_at(xy, self.time);
+                let n = w.normal;
+                Some(SurfaceSample {
+                    height: w.height + o.displacement.z,
+                    normal: Vec3::new(n.x - o.slope.x * n.z, n.y - o.slope.y * n.z, n.z)
+                        .normalize(),
+                })
+            }
             LiquidSurface::Field(field) => {
                 let rest = waves.rest_at(xy, self.time).as_dvec2();
                 let f = field.sample(rest)?;
@@ -136,6 +146,7 @@ impl LiquidItem {
         match &self.surface {
             LiquidSurface::Patch(patch) => patch.contains(xy.as_dvec2()).then_some(Vec2::ZERO),
             LiquidSurface::Field(field) => field.sample(xy.as_dvec2()).map(|s| s.flow),
+            LiquidSurface::Ocean(_) => Some(Vec2::ZERO),
         }
     }
 }
@@ -143,6 +154,20 @@ impl LiquidItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sea_answers_for_its_waves_at_its_level() {
+        use crate::ocean::{Ocean, OceanSpectrum};
+        let field = Ocean::new(OceanSpectrum::default(), 9).at(2.0);
+        let item = LiquidItem::new(Arc::clone(&field).into(), WaveSet::new(-2.0)).at_time(2.0);
+        let xy = Vec2::new(5000.0, -3000.0);
+        let s = item.surface_at(xy).expect("the sea is everywhere");
+        let o = field.surface_at(xy.as_dvec2());
+        assert!((s.height - (-2.0 + o.displacement.z)).abs() < 1.0e-5);
+        assert!(s.normal.z > 0.5);
+        assert_eq!(item.flow_at(xy), Some(Vec2::ZERO));
+        assert!(item.depth_at(xy.extend(-10.0)).unwrap() > 0.0);
+    }
 
     #[test]
     fn a_field_answers_for_its_own_heights_and_flow() {

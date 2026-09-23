@@ -336,4 +336,19 @@ mod tests {
     fn shader_wave_limit_matches_the_cpu() {
         assert!(SURFACE_WGSL.contains(&format!("const LIQUID_MAX_WAVES: u32 = {MAX_WAVES}u;")));
     }
+
+    #[test]
+    fn shader_sea_constants_match_the_cpu() {
+        let cells = crate::ocean::OCEAN_CELLS;
+        assert!(SURFACE_WGSL.contains(&format!("const LIQUID_OCEAN_CELLS: i32 = {cells};")));
+        let growth: f32 = SURFACE_WGSL
+            .split("const LIQUID_RING_GROWTH: f32 = ")
+            .nth(1)
+            .and_then(|rest| rest.split(';').next())
+            .and_then(|v| v.parse().ok())
+            .expect("the ring growth in the shader");
+        assert!((growth - super::super::grid::RING_GROWTH).abs() < 1.0e-6);
+        // The shader samples three cascades.
+        assert_eq!(crate::ocean::OCEAN_CASCADES, 3);
+    }
 }

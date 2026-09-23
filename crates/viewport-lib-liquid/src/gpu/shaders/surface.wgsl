@@ -34,8 +34,10 @@ struct Liquid {
     // Relief scale and strength; z is how much of a track shows as froth.
     relief: vec4<f32>,
     // A height field: world XY of its first cell's centre, cell size, and
-    // one when there is one.
+    // one when there is one. A sea: each cascade's tile size, and two.
     field: vec4<f32>,
+    // A sea's mean square slope in each cascade.
+    ocean: vec4<f32>,
     // A film's coverage, thickness in micrometres and patch size; w is the
     // reflectance looking straight down.
     film: vec4<f32>,
@@ -47,7 +49,7 @@ struct Liquid {
 @group(1) @binding(1) var liquid_ripple_map: texture_2d<f32>;
 @group(1) @binding(2) var liquid_ripple_sampler: sampler;
 // A height field's cells, row by row: height and slope along X and Y, then
-// the same cells' flow and shear.
+// the same cells' flow and shear. Or a sea's cascades, one above another.
 @group(1) @binding(3) var liquid_field_map: texture_2d<f32>;
 
 // Cells along each edge the ripple field fades out over. Keep in step with
@@ -94,7 +96,7 @@ struct LiquidField {
 // its edge beyond them; all zero when the item has none.
 fn liquid_field(xy: vec2<f32>) -> LiquidField {
     var out: LiquidField;
-    if liquid.field.w < 0.5 {
+    if liquid.field.w < 0.5 || liquid.field.w > 1.5 {
         return out;
     }
     let size = vec2<i32>(textureDimensions(liquid_field_map));
@@ -114,6 +116,72 @@ fn liquid_field(xy: vec2<f32>) -> LiquidField {
     out.slope = cell.yz;
     out.flow = moving.xy;
     out.shear = moving.z;
+    return out;
+}
+
+// Cells along each side of a sea cascade's grid, and how much wider each of
+// the rings a sea is drawn on is than the one inside it. Keep in step with
+// the CPU.
+const LIQUID_OCEAN_CELLS: i32 = 64;
+const LIQUID_RING_GROWTH: f32 = 1.0327249;
+
+struct LiquidOcean {
+    // How far the surface has moved from its rest point.
+    offset: vec3<f32>,
+    // Rise per world unit along X and Y.
+    slope: vec2<f32>,
+    // How much the surface is squeezed together, where waves break.
+    squeeze: f32,
+    // The slope variance of waves too fine for the pixel.
+    lost: f32,
+};
+
+// One texel of cascade `c` of the sea, at cell `p` (wrapped round), from its
+// displacement half (0) or its slope half (1).
+fn liquid_ocean_texel(c: i32, p: vec2<i32>, half: i32) -> vec4<f32> {
+    let n = LIQUID_OCEAN_CELLS;
+    let w = ((p % n) + n) % n;
+    return textureLoad(liquid_field_map, vec2<i32>(w.x + half * n, c * n + w.y), 0);
+}
+
+// The sea at rest point `xy`, its cascades blended between cells, with those
+// too fine for `footprint` world units left out and counted as lost slope;
+// all zero when the item is not a sea.
+fn liquid_ocean(xy: vec2<f32>, footprint: f32) -> LiquidOcean {
+    var out: LiquidOcean;
+    if liquid.field.w < 1.5 {
+        return out;
+    }
+    var stretch = vec3<f32>(0.0);
+    for (var c = 0; c < 3; c = c + 1) {
+        let tile = liquid.field[c];
+        let n = f32(LIQUID_OCEAN_CELLS);
+        // The finest waves a cascade holds are two cells long.
+        let keep = liquid_detail_kept(4.0 * tile / n, footprint);
+        out.lost += (1.0 - keep) * liquid.ocean[c];
+        if keep <= 0.0 {
+            continue;
+        }
+        let g = xy / tile * n;
+        let base = floor(g);
+        let f = g - base;
+        let p = vec2<i32>(base);
+        let d = mix(
+            mix(liquid_ocean_texel(c, p, 0), liquid_ocean_texel(c, p + vec2<i32>(1, 0), 0), f.x),
+            mix(liquid_ocean_texel(c, p + vec2<i32>(0, 1), 0), liquid_ocean_texel(c, p + vec2<i32>(1, 1), 0), f.x),
+            f.y,
+        );
+        let s = mix(
+            mix(liquid_ocean_texel(c, p, 1), liquid_ocean_texel(c, p + vec2<i32>(1, 0), 1), f.x),
+            mix(liquid_ocean_texel(c, p + vec2<i32>(0, 1), 1), liquid_ocean_texel(c, p + vec2<i32>(1, 1), 1), f.x),
+            f.y,
+        );
+        out.offset += d.xyz * keep;
+        out.slope += s.xy * keep;
+        stretch += vec3<f32>(s.z, s.w, d.w) * keep;
+    }
+    let jacobian = (1.0 + stretch.x) * (1.0 + stretch.y) - stretch.z * stretch.z;
+    out.squeeze = clamp(1.0 - jacobian, 0.0, 1.0);
     return out;
 }
 
@@ -151,6 +219,9 @@ fn liquid_surface(xy: vec2<f32>, footprint: f32) -> LiquidWaveSum {
 fn liquid_agitation() -> f32 {
     let count = min(u32(liquid.centre_abs.z), LIQUID_MAX_WAVES);
     var slope = liquid.detail.y;
+    if liquid.field.w > 1.5 {
+        slope += sqrt(liquid.ocean.x + liquid.ocean.y + liquid.ocean.z);
+    }
     for (var i = 0u; i < count; i = i + 1u) {
         slope += liquid.waves[i].dir_k_amp.z * liquid.waves[i].dir_k_amp.w;
     }
@@ -167,6 +238,22 @@ fn vs_main(
     @location(5) drift: vec2<f32>,
 ) -> VertexOutput {
     var out: VertexOutput;
+    if liquid.field.w > 1.5 {
+        // A sea's rings are about the eye. Each cascade is left out where
+        // the rings are too far apart to hold it, so the far sea does not
+        // shimmer as the eye moves; the pixels draw its slope there.
+        let rest_rel = camera.eye_pos.xy + local.xy;
+        let world_xy = liquid.centre_abs.xy + rest_rel - liquid.centre_rel.xy;
+        let spacing = max(length(local.xy), 0.2) * (LIQUID_RING_GROWTH - 1.0);
+        let ocean = liquid_ocean(world_xy, spacing);
+        let s = liquid_surface(world_xy, 0.0);
+        let rel = vec3<f32>(rest_rel + s.offset + ocean.offset.xy, liquid.centre_rel.z + s.height + ocean.offset.z);
+        out.clip = camera.view_proj * vec4<f32>(rel, 1.0);
+        out.world_rel = rel;
+        out.world_xy = world_xy;
+        out.normal = vec3<f32>(0.0, 0.0, 1.0);
+        return out;
+    }
     let offset = local.xy * liquid.half_extent.xy;
     let world_xy = liquid.centre_abs.xy + pattern * liquid.half_extent.xy;
     let s = liquid_surface(world_xy, 0.0);

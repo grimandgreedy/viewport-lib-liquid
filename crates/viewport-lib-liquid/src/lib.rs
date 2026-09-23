@@ -1,7 +1,7 @@
 //! Bodies of liquid for `viewport-lib`.
 //!
-//! A body is a volume of liquid with a surface on top: water in a lake or a
-//! pool. The surface is what gets drawn; the volume is what
+//! A body is a volume of liquid with a surface on top: water in a lake, a
+//! pool or the open sea. The surface is what gets drawn; the volume is what
 //! physics and gameplay ask about ("is this point under the surface, and how
 //! deep?").
 //!
@@ -15,7 +15,8 @@
 //! the data types and the CPU queries.
 //!
 //! A body's surface is a [`Patch`] (a still lake or pool, moved by its waves),
-//! or a [`HeightField`] the host writes (a tide, a solver's output). How it
+//! a [`HeightField`] the host writes (a tide, a solver's output), or an
+//! [`OceanField`] from an [`Ocean`] (the open sea, to the horizon). How it
 //! looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
 //!
 //! Something floating is a [`Hull`] of points; [`LiquidItem::push_on`] gives
@@ -30,6 +31,7 @@ mod field;
 mod item;
 mod kind;
 mod look;
+mod ocean;
 mod ripples;
 mod surface;
 pub mod waves;
@@ -42,8 +44,9 @@ pub use field::{FieldSample, HeightField};
 pub use item::LiquidItem;
 pub use kind::{Dynamics, LiquidKind};
 pub use look::{Bubbles, Cover, Film, LiquidLook, Relief, SurfaceDetail, glow};
+pub use ocean::{OCEAN_CASCADES, OCEAN_CELLS, Ocean, OceanField, OceanSample, OceanSpectrum};
 pub use ripples::{Disturber, RIPPLE_STEP, RippleField, RippleSample, RippleSettings, RippleSim};
-pub use surface::{LiquidSurface, Patch};
+pub use surface::{LiquidSurface, OCEAN_REACH, Patch};
 pub use waves::{MAX_WAVES, SurfaceSample, Wave, WaveSet};
 
 #[cfg(feature = "gpu")]

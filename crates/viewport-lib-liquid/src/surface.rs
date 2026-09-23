@@ -5,6 +5,11 @@ use std::sync::Arc;
 use glam::{DVec2, Vec2};
 
 use crate::field::HeightField;
+use crate::ocean::OceanField;
+
+/// How far an ocean reaches from the eye, in world units: past the horizon
+/// from any height a person or a ship's bridge looks from.
+pub const OCEAN_REACH: f32 = 10_000.0;
 
 /// The shape a liquid's surface is drawn over. The waves move it; this says
 /// where it is and how finely it is tessellated.
@@ -17,6 +22,9 @@ pub enum LiquidSurface {
     /// or a solver's output. The waves move it about its heights; their rest
     /// level is not used.
     Field(Arc<HeightField>),
+    /// The open sea, at the waves' rest level, reaching from under the eye
+    /// to past the horizon. The waves add to it.
+    Ocean(Arc<OceanField>),
 }
 
 impl LiquidSurface {
@@ -25,6 +33,7 @@ impl LiquidSurface {
         match self {
             LiquidSurface::Patch(patch) => (patch.centre, patch.half_extent),
             LiquidSurface::Field(field) => field.bounds(),
+            LiquidSurface::Ocean(_) => (DVec2::ZERO, Vec2::splat(OCEAN_REACH)),
         }
     }
 }
@@ -38,6 +47,12 @@ impl From<Patch> for LiquidSurface {
 impl From<Arc<HeightField>> for LiquidSurface {
     fn from(field: Arc<HeightField>) -> Self {
         LiquidSurface::Field(field)
+    }
+}
+
+impl From<Arc<OceanField>> for LiquidSurface {
+    fn from(field: Arc<OceanField>) -> Self {
+        LiquidSurface::Ocean(field)
     }
 }
 

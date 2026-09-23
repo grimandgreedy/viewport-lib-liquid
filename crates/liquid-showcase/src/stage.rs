@@ -3,7 +3,8 @@
 //! running out into the deep end, under a daylight sky.
 //!
 //! The basin has a deep end, a shallow end and sloped sides, so the modes
-//! have depth, shore and things under the surface to show.
+//! have depth, shore and things under the surface to show. The ground is an
+//! island in the open sea.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
@@ -25,6 +26,11 @@ pub const LAKE_SCALE: f32 = 1.732;
 
 /// Half the width of the water's square, centred on the basin.
 pub const WATER_HALF_EXTENT: f32 = 13.0 * LAKE_SCALE;
+
+/// The open sea's rest level, under the island, and the middle of the stretch
+/// of it the ocean views look at, well south of the island.
+pub const OCEAN_LEVEL: f32 = -2.0;
+pub const OCEAN_CENTRE: [f32; 2] = [0.0, -320.0];
 
 const GROUND_SIZE: f32 = 240.0;
 
@@ -99,7 +105,7 @@ fn ground_mesh() -> MeshData {
 
 /// What the ground's sandy texture is multiplied by at `(x, y)`, height `z`:
 /// the sand as it is along the water, greener on the land away from it, and
-/// darker where it is wet, under the lake.
+/// darker where it is wet, under the lake and the sea.
 fn ground_tint(x: f32, y: f32, z: f32) -> [f32; 4] {
     let land = 1.0 - shore(x, y);
     let wet = 1.0 - smoothstep(WATER_LEVEL - 0.2, WATER_LEVEL + 0.15, z);
@@ -237,6 +243,12 @@ pub enum View {
     RipplesBall,
     /// A couple of metres from the water, looking down into it.
     Close,
+    /// The open sea from a deck ten metres up, looking south away from the
+    /// island to the horizon; from just above the water; and from high
+    /// over it.
+    Ocean,
+    OceanLow,
+    OceanHigh,
     /// A person standing at the lake's east shore, the eye 1.8 m above the
     /// water, looking across it (west) and towards the sun.
     WalkLake,
@@ -244,13 +256,16 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 8] = [
+    pub const ALL: [View; 11] = [
         View::Home,
         View::Shore,
         View::Wade,
         View::Ripples,
         View::RipplesBall,
         View::Close,
+        View::Ocean,
+        View::OceanLow,
+        View::OceanHigh,
         View::WalkLake,
         View::WalkLakeSun,
     ];
@@ -263,6 +278,9 @@ impl View {
             View::Ripples => "ripples",
             View::RipplesBall => "ripples-ball",
             View::Close => "close",
+            View::Ocean => "ocean",
+            View::OceanLow => "ocean-low",
+            View::OceanHigh => "ocean-high",
             View::WalkLake => "walk-lake",
             View::WalkLakeSun => "walk-lake-sun",
         }
@@ -291,6 +309,9 @@ impl View {
             View::Ripples => (lake(1.5, 0.5), 11.0 * LAKE_SCALE, 0.5, 0.95),
             View::RipplesBall => (lake(2.5, -1.2), 3.0, 0.5, 1.3),
             View::Close => (lake(0.5, -1.5), 2.0, 0.5, 1.0),
+            View::Ocean => (ocean(0.0, OCEAN_LEVEL + 10.0), 30.0, 3.4, 1.45),
+            View::OceanLow => (ocean(0.0, OCEAN_LEVEL + 1.5), 12.0, 3.0, 1.52),
+            View::OceanHigh => (ocean(0.0, OCEAN_LEVEL), 90.0, 3.4, 0.9),
             _ => unreachable!("walking views return above"),
         };
         Camera::orbit(
@@ -304,6 +325,11 @@ impl View {
 /// The point `(x, y)` of the lake's layout, on the water.
 fn lake(x: f32, y: f32) -> Vec3 {
     Vec3::new(x * LAKE_SCALE, y * LAKE_SCALE, WATER_LEVEL)
+}
+
+/// A point over the open sea, `along` east of its middle, at height `z`.
+fn ocean(along: f32, z: f32) -> Vec3 {
+    Vec3::new(OCEAN_CENTRE[0] + along, OCEAN_CENTRE[1], z)
 }
 
 /// How far above the water a walker's eye is.

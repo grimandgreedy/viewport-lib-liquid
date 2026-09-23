@@ -10,7 +10,7 @@ use viewport_lib::plugin_api::{
 };
 use viewport_lib::{Candela, Colour, LightSource, Severity};
 
-use super::field_map::FieldMaps;
+use super::field_map::{FieldMaps, ocean_key};
 use super::grid::{GeometryCache, GeometryKey};
 use super::packing::pack;
 use super::pipeline::{ItemSlot, LiquidGpu};
@@ -35,7 +35,8 @@ impl PluginItem for LiquidItem {
 fn glow_light(item: &LiquidItem) -> Option<LightSource> {
     let [r, g, b] = item.look.emission;
     let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if luminance <= 0.0 {
+    // A glowing sea reaches past the horizon: no one light stands for it.
+    if luminance <= 0.0 || matches!(item.surface, LiquidSurface::Ocean(_)) {
         return None;
     }
     let (centre, half) = item.surface.bounds();
@@ -49,6 +50,7 @@ fn glow_light(item: &LiquidItem) -> Option<LightSource> {
     let rest = match &item.surface {
         LiquidSurface::Patch(_) => item.waves.level as f64,
         LiquidSurface::Field(field) => field.sample(centre).map_or(0.0, |s| s.height as f64),
+        LiquidSurface::Ocean(_) => return None,
     };
     let position = DVec3::new(centre.x, centre.y, rest + 0.4 * size as f64);
     let mut light = LightSource::point_candela(position, Candela(intensity), 4.0 * size, size);
@@ -232,11 +234,16 @@ impl ItemTypePlugin for LiquidPlugin {
                     let cells = field.cols().max(field.rows()).min(MAX_FIELD_CELLS);
                     self.geometry.grid(device, cells)
                 }
+                LiquidSurface::Ocean(_) => self.geometry.rings(device),
             };
             let field = match &item.surface {
                 LiquidSurface::Field(field) => {
                     fields.upload(device, queue, field);
                     Some(field.id())
+                }
+                LiquidSurface::Ocean(ocean) => {
+                    fields.upload_ocean(device, queue, ocean);
+                    Some(ocean_key(ocean))
                 }
                 _ => None,
             };

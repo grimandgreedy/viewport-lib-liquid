@@ -1,7 +1,7 @@
 //! An item in the layout the shader reads (`struct Liquid` in surface.wgsl).
 
 use bytemuck::{Pod, Zeroable};
-use glam::DVec3;
+use glam::{DVec3, Vec2};
 
 use crate::item::LiquidItem;
 use crate::surface::LiquidSurface;
@@ -48,8 +48,11 @@ pub(crate) struct LiquidUniform {
     /// less the thicker the liquid.
     pub relief: [f32; 4],
     /// A height field: world XY of its first cell's centre, cell size, and
-    /// one when the item has one.
+    /// one when the item has one. An ocean: each cascade's tile size, and
+    /// two.
     pub field: [f32; 4],
+    /// An ocean's mean square slope in each cascade.
+    pub ocean: [f32; 4],
     /// A film's coverage, thickness in micrometres and patch size; w is the
     /// reflectance looking straight down.
     pub film: [f32; 4],
@@ -71,6 +74,11 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
             let (centre, half) = field.bounds();
             (centre.extend(0.0), half)
         }
+        // Rings about the eye, in world units, at the sea's level.
+        LiquidSurface::Ocean(_) => (
+            DVec3::new(origin.x, origin.y, item.waves.level as f64),
+            Vec2::ONE,
+        ),
     };
     u.centre_rel = [
         (place.x - origin.x) as f32,
@@ -136,6 +144,12 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
             let o = field.origin();
             u.field = [o.x as f32, o.y as f32, field.cell_size(), 1.0];
         }
+        LiquidSurface::Ocean(ocean) => {
+            let [a, b, c] = ocean.tiles();
+            u.field = [a, b, c, 2.0];
+            let [a, b, c] = ocean.mean_square_slopes();
+            u.ocean = [a, b, c, 0.0];
+        }
         _ => {}
     }
     if let Some(field) = &item.ripples {
@@ -163,10 +177,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Fifteen vec4 fields, then eight waves of two vec4 each.
+        // Sixteen vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            15 * 16 + MAX_WAVES * 32
+            16 * 16 + MAX_WAVES * 32
         );
     }
 

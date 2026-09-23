@@ -15,6 +15,15 @@ use glam::Vec2;
 use viewport_lib::gpu;
 
 use crate::field::HeightField;
+use crate::ocean::{OCEAN_CASCADES, OCEAN_CELLS, OceanField};
+
+/// Set on a sea's id, so it never meets a field's.
+const OCEAN_IDS: u64 = 1 << 63;
+
+/// The key a sea's map is kept under.
+pub(crate) fn ocean_key(ocean: &OceanField) -> u64 {
+    OCEAN_IDS | ocean.id()
+}
 
 /// Frames a field stays uploaded after the last frame that drew it.
 const KEEP_FRAMES: u64 = 120;
@@ -116,6 +125,29 @@ pub(crate) fn texels(field: &HeightField) -> Vec<[f32; 4]> {
     out
 }
 
+/// A sea as texels, cascade by cascade and row by row: each row's cells as
+/// displacement along X, Y and up and the pull's change along Y of X, then
+/// the same cells as slope along X and Y and the pull's change along X of X
+/// and Y of Y.
+pub(crate) fn ocean_texels(ocean: &OceanField) -> Vec<[f32; 4]> {
+    let n = OCEAN_CELLS;
+    let mut out = Vec::with_capacity(2 * n * n * OCEAN_CASCADES);
+    for c in 0..OCEAN_CASCADES {
+        let (displacement, slope, stretch) = ocean.grids(c);
+        for y in 0..n {
+            let row = y * n..(y + 1) * n;
+            for i in row.clone() {
+                let d = displacement[i];
+                out.push([d.x, d.y, d.z, stretch[i].z]);
+            }
+            for i in row {
+                out.push([slope[i].x, slope[i].y, stretch[i].x, stretch[i].y]);
+            }
+        }
+    }
+    out
+}
+
 pub(crate) struct FieldMaps {
     maps: HashMap<u64, FieldMap>,
     /// Bound for items with no field.
@@ -153,6 +185,21 @@ impl FieldMaps {
         });
     }
 
+    /// Make sure `ocean` is uploaded as it stands. Its id is kept apart from
+    /// the fields'.
+    pub fn upload_ocean(&mut self, device: &gpu::Device, queue: &gpu::Queue, ocean: &OceanField) {
+        let n = OCEAN_CELLS as u32;
+        let size = [n, n * OCEAN_CASCADES as u32];
+        self.upload_with(
+            device,
+            queue,
+            ocean_key(ocean),
+            ocean.generation(),
+            size,
+            || ocean_texels(ocean),
+        );
+    }
+
     fn upload_with(
         &mut self,
         device: &gpu::Device,
@@ -176,8 +223,8 @@ impl FieldMaps {
         map.used = self.frame;
     }
 
-    /// The map to bind for the field with `id`, uploaded this frame, or the
-    /// empty one.
+    /// The map to bind for the field with `id` (or, set with
+    /// [`ocean_key`], the sea), uploaded this frame, or the empty one.
     pub fn map(&self, id: Option<u64>) -> &FieldMap {
         id.and_then(|id| self.maps.get(&id)).unwrap_or(&self.none)
     }

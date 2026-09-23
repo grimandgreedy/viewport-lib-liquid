@@ -182,11 +182,15 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // A height field's slope is part of the shape, as the waves are; taken
     // at the pixel so it is smooth between cells.
     let field_slope = liquid_field(in.world_xy).slope;
+    // So is a sea's, taken at the pixel too; where it squeezes together its
+    // waves break white.
+    let ocean = liquid_ocean(in.world_xy, footprint);
+    let shape_slope = field_slope + ocean.slope;
     let relief = liquid_relief(in.world_xy, footprint);
     // A film calms the finest ripples where it lies.
     let film = liquid_film(in.world_xy, t, footprint);
     detail = vec3<f32>(detail.xy * (1.0 - 0.75 * film.x), detail.z * (1.0 - film.x));
-    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + ripple.slope + field_slope + relief.xy), surface);
+    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + ripple.slope + shape_slope + relief.xy), surface);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
@@ -203,7 +207,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // eased back towards the waves' own surface, in proportion to how far.
     // Left as it is, it reflects the bright sky near the horizon at a
     // grazing angle, and low views fill with glare.
-    var n_waves = liquid_onto(liquid_wave_normal(s, ripple.slope + field_slope), surface);
+    var n_waves = liquid_onto(liquid_wave_normal(s, ripple.slope + shape_slope), surface);
     if under {
         n_waves = -n_waves;
     }
@@ -218,7 +222,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         n = normalize(n + v * (0.05 - facing_now));
     }
     let r = liquid.params.x;
-    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + detail.z + relief.z), 0.25), 1.0);
+    // Looking across the sea near the horizon, the faces of the waves
+    // turned away are hidden behind the ones in front, so what is seen of
+    // the waves too fine to draw spreads the reflection less.
+    let seen_lost = ocean.lost * clamp(4.0 * dot(surface, v), 0.0, 1.0);
+    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + seen_lost + detail.z + relief.z), 0.25), 1.0);
 
     let refraction = liquid.params.y;
     let shore_softness = liquid.params.z;
@@ -276,7 +284,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // What is not reflected is transmitted.
     let f0 = liquid.film.w;
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy) * 0.3 + ripple.slope + field_slope), surface);
+    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy) * 0.3 + ripple.slope + shape_slope), surface);
     if under {
         n_scene = -n_scene;
     }
@@ -301,7 +309,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let cover = liquid_cover(in.world_xy, t, footprint) * (1.0 - bubble.z) * (1.0 - parted);
     if cover > 0.0 {
         let pieces = liquid_pieces(in.world_xy, liquid.foam.w, footprint);
-        let n_cover = liquid_onto(liquid_wave_normal(s, pieces.yz + ripple.slope + field_slope + relief.xy), surface);
+        let n_cover = liquid_onto(liquid_wave_normal(s, pieces.yz + ripple.slope + shape_slope + relief.xy), surface);
         // Mottled at two scales, and grained at a few centimetres, so a patch
         // does not read as flat paint. Detail finer than the pixel averages
         // to its middle value.
@@ -328,7 +336,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let speed = length(in.flow);
     let broken = smoothstep(0.6, 2.0, shear) * smoothstep(0.4 * rapids, rapids, speed);
     let white = select(0.0, max(smoothstep(rapids, 2.0 * rapids, speed), broken), rapids > 0.0);
-    let band = max(max(shore, white), ripple.track * liquid.relief.z);
+    let whitecap = smoothstep(0.12, 0.45, ocean.squeeze);
+    let band = max(max(max(shore, white), ripple.track * liquid.relief.z), whitecap);
     if band > 0.0 {
         // Where the flow is smooth the foam rides it; where it turns sharply
         // it is carried a shorter way at a time, and where it turns sharpest
