@@ -1,5 +1,5 @@
-//! Ocean: the open sea south of the island, from a spectrum the wind sets,
-//! out to the horizon, breaking on the island's south beach. Buoys ride it
+//! Ocean: the open sea south of the land, from a spectrum the wind sets, out
+//! to the horizon, breaking on the beach along the coast. Buoys ride it
 //! through the item's queries, so they sit on the waves that are drawn.
 
 use std::sync::Arc;
@@ -26,12 +26,12 @@ const BUOYS: [[f32; 2]; 5] = [
 
 const SEED: u64 = 17;
 
-/// The ground along the island's south shore, for the sea to break on and
+/// The ground along the south shore, for the sea to break on and
 /// run up: the beach from a little above the highest swash down to where the
 /// sea is too deep to feel it.
 fn shore() -> HeightField {
-    let (cell, cols, rows) = (0.5, 481u32, 101u32);
-    let origin = DVec2::new(-120.0, f64::from(BEACH_FOOT) - 2.0);
+    let (cell, cols, rows) = (0.5, 1601u32, 101u32);
+    let origin = DVec2::new(-400.0, f64::from(BEACH_FOOT) - 2.0);
     let heights = (0..rows)
         .flat_map(|y| (0..cols).map(move |x| (x, y)))
         .map(|(x, y)| {
@@ -58,7 +58,7 @@ pub struct Ocean {
     /// The wind's direction, in degrees from +X.
     pub heading: f32,
     buoys: Vec<NodeId>,
-    /// The ground under the sea along the island's south shore.
+    /// The ground under the sea along the south shore.
     bed: Arc<HeightField>,
 }
 

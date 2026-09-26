@@ -3,8 +3,8 @@
 //! running out into the deep end, under a daylight sky.
 //!
 //! The basin has a deep end, a shallow end and sloped sides, so the modes
-//! have depth, shore and things under the surface to show. The ground is an
-//! island: to the south it runs down a beach into the open sea.
+//! have depth, shore and things under the surface to show. To the south the
+//! land runs down a beach into the open sea.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
@@ -27,7 +27,7 @@ pub const LAKE_SCALE: f32 = 1.732;
 /// Half the width of the water's square, centred on the basin.
 pub const WATER_HALF_EXTENT: f32 = 13.0 * LAKE_SCALE;
 
-/// The island's south shore: the land falls away from `BEACH_TOP` to
+/// The south shore: the land falls away from `BEACH_TOP` to
 /// `BEACH_FOOT` (along Y) by `BEACH_DROP`, down a sand beach into the sea.
 pub const BEACH_TOP: f32 = -74.0;
 pub const BEACH_FOOT: f32 = -118.0;
@@ -39,13 +39,13 @@ fn beach(y: f32) -> f32 {
     BEACH_DROP * smoothstep(BEACH_TOP, BEACH_FOOT, y) + 0.25 * (BEACH_FOOT - y).max(0.0)
 }
 
-/// The sea floor beyond the island's ground, south of the beach, so the sea
-/// darkens with depth rather than ending at the ground's edge.
-const SEA_FLOOR_SIZE: [f32; 2] = [400.0, 200.0];
-const SEA_FLOOR_CELLS: [u32; 2] = [100, 50];
+/// How far the land and the sea floor reach round the stage's ground: past
+/// the sea's own reach, so the sea never shows beyond the land's end.
+const LAND_REACH: f32 = viewport_lib_liquid::OCEAN_REACH + 2000.0;
+const LAND_FINE: f32 = 400.0;
 
-/// The open sea's rest level, under the island, and the middle of the stretch
-/// of it the ocean views look at, well south of the island.
+/// The open sea's rest level, under the land, and the middle of the stretch
+/// of it the ocean views look at, well south of the shore.
 pub const OCEAN_LEVEL: f32 = -2.0;
 pub const OCEAN_CENTRE: [f32; 2] = [0.0, -320.0];
 
@@ -109,14 +109,63 @@ fn ground_mesh() -> MeshData {
     ))
 }
 
-/// The sea floor south of the island's ground, meeting it along its edge.
-fn sea_floor_mesh() -> MeshData {
-    let [w, h] = SEA_FLOOR_SIZE;
-    let mut mesh = primitives::grid_plane(w, h, SEA_FLOOR_CELLS[0], SEA_FLOOR_CELLS[1]);
-    for p in &mut mesh.positions {
-        p[1] -= GROUND_SIZE / 2.0 + h / 2.0;
+/// The land round the stage's ground, and the sea floor south of it, out
+/// to the horizon: a grid with the ground's square left out, two metres
+/// across near the ground and along the shore, and growing beyond.
+fn land_mesh() -> MeshData {
+    let half = GROUND_SIZE / 2.0;
+    let xs = axis(&[(-LAND_FINE, LAND_FINE, 2.0)]);
+    // Fine across the shore and the land to the north; the sea floor further
+    // out is deep and plain.
+    let ys = axis(&[(-LAND_FINE, -140.0, 4.0), (-140.0, LAND_FINE, 2.0)]);
+    let mut positions = Vec::with_capacity(xs.len() * ys.len());
+    for &y in &ys {
+        for &x in &xs {
+            positions.push([x, y, 0.0]);
+        }
     }
-    lifted(mesh)
+    let cols = xs.len() as u32;
+    let mut indices = Vec::new();
+    for (j, pair) in ys.windows(2).enumerate() {
+        for (i, across) in xs.windows(2).enumerate() {
+            let middle = Vec2::new(0.5 * (across[0] + across[1]), 0.5 * (pair[0] + pair[1]));
+            if middle.x.abs() < half && middle.y.abs() < half {
+                continue;
+            }
+            let a = j as u32 * cols + i as u32;
+            let (b, c, d) = (a + 1, a + cols, a + cols + 1);
+            indices.extend_from_slice(&[a, b, d, a, d, c]);
+        }
+    }
+    let normals = vec![[0.0, 0.0, 1.0]; positions.len()];
+    lifted(MeshData::new(positions, normals, indices))
+}
+
+/// Grid lines along one axis: through each `(from, to, step)` span, then
+/// out to `LAND_REACH` either way in steps growing a tenth each time.
+fn axis(spans: &[(f32, f32, f32)]) -> Vec<f32> {
+    let mut lines = Vec::new();
+    for &(from, to, step) in spans {
+        let n = ((to - from) / step).round() as i32;
+        lines.extend((0..n).map(|k| from + k as f32 * step));
+    }
+    let (first, last) = (spans[0].0, spans[spans.len() - 1].1);
+    lines.push(last);
+    let mut step = spans[0].2;
+    let mut at = first;
+    while at > -LAND_REACH {
+        step *= 1.1;
+        at -= step;
+        lines.insert(0, at);
+    }
+    let mut step = spans[spans.len() - 1].2;
+    let mut at = last;
+    while at < LAND_REACH {
+        step *= 1.1;
+        at += step;
+        lines.push(at);
+    }
+    lines
 }
 
 /// `mesh`, a flat grid, lifted to the ground's height.
@@ -288,12 +337,12 @@ pub enum View {
     /// A couple of metres from the water, looking down into it.
     Close,
     /// The open sea from a deck ten metres up, looking south away from the
-    /// island to the horizon; from just above the water; and from high
+    /// land to the horizon; from just above the water; and from high
     /// over it.
     Ocean,
     OceanLow,
     OceanHigh,
-    /// The island's south shore, where the sea breaks on the beach: from the
+    /// The south shore, where the sea breaks on the beach: from the
     /// beach, from the water's edge, and from above.
     Coast,
     CoastLow,
@@ -436,13 +485,13 @@ pub fn build(
     let ground = res
         .upload_mesh_data(device, &ground_mesh())
         .expect("ground mesh");
-    let sea_floor = res
-        .upload_mesh_data(device, &sea_floor_mesh())
-        .expect("sea floor mesh");
+    let land = res
+        .upload_mesh_data(device, &land_mesh())
+        .expect("land mesh");
     let earth = ground_material(instance, device, queue);
     let scene = instance.scene_mut();
     scene.add(Some(ground), Mat4::IDENTITY, earth);
-    scene.add(Some(sea_floor), Mat4::IDENTITY, earth);
+    scene.add(Some(land), Mat4::IDENTITY, earth);
 
     // Scanned rocks, each fitted into the unit sphere's box so it is placed
     // and scaled as a sphere would be.
