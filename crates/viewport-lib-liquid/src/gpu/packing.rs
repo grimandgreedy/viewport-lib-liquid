@@ -56,6 +56,12 @@ pub(crate) struct LiquidUniform {
     /// A film's coverage, thickness in micrometres and patch size; w is the
     /// reflectance looking straight down.
     pub film: [f32; 4],
+    /// The ground under a sea: world XY of its first cell's centre, cell
+    /// size, and one when there is one.
+    pub bed: [f32; 4],
+    /// A sea's significant wave height, peak period and rest level in world
+    /// `z`, for its coast.
+    pub coast: [f32; 4],
     pub waves: [GpuWave; MAX_WAVES],
 }
 
@@ -149,6 +155,16 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
             u.field = [a, b, c, 2.0];
             let [a, b, c] = ocean.mean_square_slopes();
             u.ocean = [a, b, c, 0.0];
+            u.coast = [
+                ocean.significant_height(),
+                ocean.peak_period(),
+                item.waves.level,
+                0.0,
+            ];
+            if let Some(bed) = &item.bed {
+                let o = bed.origin();
+                u.bed = [o.x as f32, o.y as f32, bed.cell_size(), 1.0];
+            }
         }
         _ => {}
     }
@@ -177,10 +193,10 @@ mod tests {
 
     #[test]
     fn layout_matches_the_shader_struct() {
-        // Sixteen vec4 fields, then eight waves of two vec4 each.
+        // Eighteen vec4 fields, then eight waves of two vec4 each.
         assert_eq!(
             std::mem::size_of::<LiquidUniform>(),
-            16 * 16 + MAX_WAVES * 32
+            18 * 16 + MAX_WAVES * 32
         );
     }
 

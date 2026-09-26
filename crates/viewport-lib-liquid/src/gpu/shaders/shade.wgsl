@@ -119,6 +119,34 @@ fn liquid_film_colour(thickness: f32, cos_view: f32) -> vec3<f32> {
     return 4.0 * s * s;
 }
 
+// Foam along a sea's shore at world `xy`, from 0 to 1: lines of breaking
+// waves running in over the shallows, each a sharp white edge on its
+// shoreward side trailing lace behind it, and the swash's leading edge where
+// it runs thin up the beach. The lines follow the depth, so they lie along
+// the shore and bend with it. None away from the shore or with no ground.
+// Also how much this is the beach (y), where the swash draws its own foam in
+// place of the shore's.
+fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec2<f32> {
+    let bed = liquid_bed(xy);
+    if bed.y < 0.5 {
+        return vec2<f32>(0.0);
+    }
+    let height = max(liquid.coast.x, 0.05);
+    let period = max(liquid.coast.y, 0.5);
+    let depth = liquid.coast.z - bed.x;
+    let surf = smoothstep(1.4 * height, 0.7 * height, depth) * smoothstep(-0.05, 0.1, depth);
+    let p = t / period + depth / (0.45 * height + 0.05) + 0.12 * liquid_noise(xy * 0.04);
+    let f = p - floor(p);
+    let breakers = surf * clamp(exp(-f * 14.0) + 0.35 * exp(-f * 3.0), 0.0, 1.0);
+    // The swash's edge: a narrow line where the sheet is thinnest, and
+    // fainter lace on the sheet behind it.
+    let over = liquid.coast.z + liquid_swash(xy, t) - bed.x;
+    let beach = smoothstep(0.2, -0.1, depth);
+    let edge = smoothstep(0.0, 0.004, over) * (1.0 - smoothstep(0.008, 0.03, over));
+    let lace = 0.3 * smoothstep(0.0, 0.01, over) * (1.0 - smoothstep(0.03, 0.12, over));
+    return vec2<f32>(max(breakers, max(edge, lace) * beach), beach);
+}
+
 // How much brighter (or darker) the ripples' caustics make sunlit ground at
 // `seen`, `below` world units under the surface: a net of bright lines where
 // the ripples focus the sunlight, darker between them. Shadowed ground has
@@ -336,8 +364,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let speed = length(in.flow);
     let broken = smoothstep(0.6, 2.0, shear) * smoothstep(0.4 * rapids, rapids, speed);
     let white = select(0.0, max(smoothstep(rapids, 2.0 * rapids, speed), broken), rapids > 0.0);
-    let whitecap = smoothstep(0.12, 0.45, ocean.squeeze);
-    let band = max(max(max(shore, white), ripple.track * liquid.relief.z), whitecap);
+    var whitecap = smoothstep(0.12, 0.45, ocean.squeeze);
+    // Along a sea's shore: waves breaking in white lines that run in over
+    // the shallows, each trailing lace, and a foamy edge to the swash.
+    let coast = liquid_coast_foam(in.world_xy, t);
+    whitecap = max(whitecap, coast.x);
+    let band = max(max(max(shore * (1.0 - coast.y), white), ripple.track * liquid.relief.z), whitecap);
     if band > 0.0 {
         // Where the flow is smooth the foam rides it; where it turns sharply
         // it is carried a shorter way at a time, and where it turns sharpest
@@ -372,7 +404,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Fade in from the shore, so the surface meets the bank without a line.
-    let edge = smoothstep(0.0, max(shore_softness, 1.0e-4), depth);
+    // The swash's foamy edge shows however thin the sheet under it is.
+    let edge = max(smoothstep(0.0, max(shore_softness, 1.0e-4), depth), 0.9 * coast.x);
     colour = mix(scene_colour_at(pixel), colour, edge);
     return vec4<f32>(colour, 1.0);
 }

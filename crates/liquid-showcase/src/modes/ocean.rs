@@ -1,19 +1,19 @@
 //! Ocean: the open sea south of the island, from a spectrum the wind sets,
-//! out to the horizon. Buoys ride it through the item's queries, so they sit
-//! on the waves that are drawn.
+//! out to the horizon, breaking on the island's south beach. Buoys ride it
+//! through the item's queries, so they sit on the waves that are drawn.
 
 use std::sync::Arc;
 
 use eframe::egui;
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{DVec2, Mat4, Quat, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{Colour, FrameData, Material, NodeId, primitives};
 use viewport_lib_liquid::{
-    LiquidItem, LiquidKind, Ocean as Sea, OceanField, OceanSpectrum, WaveSet,
+    HeightField, LiquidItem, LiquidKind, Ocean as Sea, OceanField, OceanSpectrum, WaveSet,
 };
 
 use super::look_ui;
-use crate::stage::{OCEAN_CENTRE, OCEAN_LEVEL};
+use crate::stage::{self, BEACH_FOOT, OCEAN_CENTRE, OCEAN_LEVEL};
 
 /// Where the buoys are moored, about the sea's middle.
 const BUOYS: [[f32; 2]; 5] = [
@@ -25,6 +25,22 @@ const BUOYS: [[f32; 2]; 5] = [
 ];
 
 const SEED: u64 = 17;
+
+/// The ground along the island's south shore, for the sea to break on and
+/// run up: the beach from a little above the highest swash down to where the
+/// sea is too deep to feel it.
+fn shore() -> HeightField {
+    let (cell, cols, rows) = (0.5, 481u32, 101u32);
+    let origin = DVec2::new(-120.0, f64::from(BEACH_FOOT) - 2.0);
+    let heights = (0..rows)
+        .flat_map(|y| (0..cols).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let p = origin + DVec2::new(x as f64, y as f64) * cell as f64;
+            stage::ground_height(p.x as f32, p.y as f32)
+        })
+        .collect();
+    HeightField::new(origin, cell, cols, rows, heights)
+}
 
 /// Clear water, with nothing standing round the horizon to darken what it
 /// reflects there: the open sea's horizon is bright.
@@ -42,6 +58,8 @@ pub struct Ocean {
     /// The wind's direction, in degrees from +X.
     pub heading: f32,
     buoys: Vec<NodeId>,
+    /// The ground under the sea along the island's south shore.
+    bed: Arc<HeightField>,
 }
 
 impl Ocean {
@@ -66,6 +84,7 @@ impl Ocean {
         let mut sea = Sea::new(spectrum, SEED);
         let field = sea.at(0.0);
         Self {
+            bed: Arc::new(shore()),
             sea,
             field,
             spectrum,
@@ -85,6 +104,7 @@ impl Ocean {
     fn item(&self, time: f32) -> LiquidItem {
         LiquidItem::new(Arc::clone(&self.field).into(), WaveSet::new(OCEAN_LEVEL))
             .with_kind(self.kind)
+            .with_bed(Arc::clone(&self.bed))
             .at_time(time)
     }
 

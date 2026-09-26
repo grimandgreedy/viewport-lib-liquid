@@ -41,6 +41,11 @@ struct Liquid {
     // A film's coverage, thickness in micrometres and patch size; w is the
     // reflectance looking straight down.
     film: vec4<f32>,
+    // The ground under a sea: world XY of its first cell's centre, cell
+    // size, and one when there is one.
+    bed: vec4<f32>,
+    // A sea's significant wave height, peak period and rest level in world z.
+    coast: vec4<f32>,
     waves: array<LiquidWave, LIQUID_MAX_WAVES>,
 };
 
@@ -51,6 +56,8 @@ struct Liquid {
 // A height field's cells, row by row: height and slope along X and Y, then
 // the same cells' flow and shear. Or a sea's cascades, one above another.
 @group(1) @binding(3) var liquid_field_map: texture_2d<f32>;
+// The ground under a sea, as a height field's cells.
+@group(1) @binding(4) var liquid_bed_map: texture_2d<f32>;
 
 // Cells along each edge the ripple field fades out over. Keep in step with
 // the CPU sample.
@@ -185,6 +192,48 @@ fn liquid_ocean(xy: vec2<f32>, footprint: f32) -> LiquidOcean {
     return out;
 }
 
+// The ground under a sea at world `xy`, in world z (x), and one where the
+// item has ground there (y).
+fn liquid_bed(xy: vec2<f32>) -> vec2<f32> {
+    if liquid.bed.w < 0.5 {
+        return vec2<f32>(0.0);
+    }
+    let size = vec2<i32>(textureDimensions(liquid_bed_map));
+    let cols = size.x / 2;
+    let last = vec2<f32>(f32(cols - 1), f32(size.y - 1));
+    let g = (xy - liquid.bed.xy) / liquid.bed.z;
+    if any(g < vec2<f32>(0.0)) || any(g > last) {
+        return vec2<f32>(0.0);
+    }
+    let c = min(vec2<i32>(floor(g)), vec2<i32>(cols - 2, size.y - 2));
+    let f = g - vec2<f32>(c);
+    let a = mix(textureLoad(liquid_bed_map, c, 0).x, textureLoad(liquid_bed_map, c + vec2<i32>(1, 0), 0).x, f.x);
+    let b = mix(textureLoad(liquid_bed_map, c + vec2<i32>(0, 1), 0).x, textureLoad(liquid_bed_map, c + vec2<i32>(1, 1), 0).x, f.x);
+    return vec2<f32>(mix(a, b, f.y), 1.0);
+}
+
+// The coast's sums: keep in step with the CPU's.
+const LIQUID_RUNUP: f32 = 0.35;
+const LIQUID_SHEET_SHARE: f32 = 0.12;
+const LIQUID_SHEET_MOST: f32 = 0.15;
+const LIQUID_FILM: f32 = 0.004;
+
+// How high above the sea's rest level the swash has run at world `xy`.
+fn liquid_swash(xy: vec2<f32>, t: f32) -> f32 {
+    let height = liquid.coast.x;
+    let period = max(liquid.coast.y, 0.5);
+    let along = 0.35 * sin(0.045 * xy.x + 0.7) + 0.2 * sin(0.031 * xy.y - 0.011 * xy.x);
+    let p = t / period + along;
+    let f = p - floor(p);
+    let surge = smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.25, 1.0, f));
+    return LIQUID_RUNUP * height * surge;
+}
+
+// How much of its waves a sea keeps over `depth` of water.
+fn liquid_shoaling(depth: f32) -> f32 {
+    return smoothstep(0.0, 1.5 * max(liquid.coast.x, 0.05), depth);
+}
+
 struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) world_rel: vec3<f32>,
@@ -247,7 +296,23 @@ fn vs_main(
         let spacing = max(length(local.xy), 0.2) * (LIQUID_RING_GROWTH - 1.0);
         let ocean = liquid_ocean(world_xy, spacing);
         let s = liquid_surface(world_xy, 0.0);
-        let rel = vec3<f32>(rest_rel + s.offset + ocean.offset.xy, liquid.centre_rel.z + s.height + ocean.offset.z);
+        // Near the shore the waves shrink, and the swash runs up the beach as
+        // a thin sheet over them; ground it has not reached stays dry, the
+        // surface held under it.
+        let bed = liquid_bed(world_xy);
+        let level = liquid.coast.z;
+        let keep = select(1.0, liquid_shoaling(level - bed.x), bed.y > 0.5);
+        var z = liquid.centre_rel.z + s.height + ocean.offset.z * keep;
+        if bed.y > 0.5 {
+            let to_rel = liquid.centre_rel.z - level;
+            let wash = level + liquid_swash(world_xy, liquid.centre_rel.w);
+            if bed.x < wash {
+                z = max(z, bed.x + min(LIQUID_SHEET_SHARE * (wash - bed.x), LIQUID_SHEET_MOST) + LIQUID_FILM + to_rel);
+            } else {
+                z = bed.x - 0.2 + to_rel;
+            }
+        }
+        let rel = vec3<f32>(rest_rel + s.offset + ocean.offset.xy * keep, z);
         out.clip = camera.view_proj * vec4<f32>(rel, 1.0);
         out.world_rel = rel;
         out.world_xy = world_xy;

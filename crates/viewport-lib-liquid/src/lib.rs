@@ -16,8 +16,10 @@
 //!
 //! A body's surface is a [`Patch`] (a still lake or pool, moved by its waves),
 //! a [`HeightField`] the host writes (a tide, a solver's output), or an
-//! [`OceanField`] from an [`Ocean`] (the open sea, to the horizon). How it
-//! looks is its [`LiquidLook`], and how it moves its [`Dynamics`].
+//! [`OceanField`] from an [`Ocean`] (the open sea, to the horizon; given the
+//! ground under it with [`LiquidItem::with_bed`], it breaks along the shore
+//! and runs up the beach). How it looks is its [`LiquidLook`], and how it
+//! moves its [`Dynamics`].
 //!
 //! Something floating is a [`Hull`] of points; [`LiquidItem::push_on`] gives
 //! the force and turn the liquid puts on it, for the host's physics to apply.
@@ -27,6 +29,7 @@
 //! drawn on the body's item and answers the same queries.
 
 mod buoyancy;
+mod coast;
 mod field;
 mod item;
 mod kind;

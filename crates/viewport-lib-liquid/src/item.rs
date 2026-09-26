@@ -5,6 +5,8 @@ use std::sync::Arc;
 use glam::{DVec2, Vec2, Vec3};
 use viewport_lib_types::material::ItemSettings;
 
+use crate::coast;
+use crate::field::HeightField;
 use crate::kind::{Dynamics, LiquidKind};
 use crate::look::LiquidLook;
 use crate::ripples::RippleField;
@@ -31,6 +33,10 @@ pub struct LiquidItem {
     /// Scene time in seconds that the waves are drawn at. Pass the same time
     /// to the CPU queries so they answer for the surface on screen.
     pub time: f32,
+    /// The ground under a sea, as heights, where it comes near the surface:
+    /// its waves shrink as the water shallows, break along the shore and run
+    /// up the beach. Used by an [`Ocean`](crate::Ocean)'s surface only.
+    pub bed: Option<Arc<HeightField>>,
 }
 
 impl LiquidItem {
@@ -44,6 +50,7 @@ impl LiquidItem {
             ripples: None,
             wind: 1.0,
             time: 0.0,
+            bed: None,
         }
     }
 
@@ -70,6 +77,11 @@ impl LiquidItem {
 
     pub fn with_wind(mut self, wind: f32) -> Self {
         self.wind = wind;
+        self
+    }
+
+    pub fn with_bed(mut self, bed: Arc<HeightField>) -> Self {
+        self.bed = Some(bed);
         self
     }
 
@@ -110,10 +122,29 @@ impl LiquidItem {
                 let o = field.surface_at(xy.as_dvec2());
                 let w = waves.surface_at(xy, self.time);
                 let n = w.normal;
+                // Near the shore the waves shrink, and the swash runs up the
+                // beach over them.
+                let bed = self
+                    .bed
+                    .as_ref()
+                    .and_then(|b| b.sample(xy.as_dvec2()))
+                    .map(|b| b.height);
+                let height = field.significant_height();
+                let keep = bed.map_or(1.0, |b| coast::shoaling(waves.level - b, height));
+                let sea = w.height + o.displacement.z * keep;
+                let slope = o.slope * keep;
+                let normal = Vec3::new(n.x - slope.x * n.z, n.y - slope.y * n.z, n.z).normalize();
+                let Some(bed) = bed else {
+                    return Some(SurfaceSample {
+                        height: sea,
+                        normal,
+                    });
+                };
+                let wash = waves.level + coast::swash(xy, self.time, height, field.peak_period());
+                let surface = coast::over_bed(sea, bed, wash)?;
                 Some(SurfaceSample {
-                    height: w.height + o.displacement.z,
-                    normal: Vec3::new(n.x - o.slope.x * n.z, n.y - o.slope.y * n.z, n.z)
-                        .normalize(),
+                    height: surface,
+                    normal: if surface > sea { Vec3::Z } else { normal },
                 })
             }
             LiquidSurface::Field(field) => {

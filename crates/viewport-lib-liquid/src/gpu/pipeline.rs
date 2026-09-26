@@ -44,6 +44,21 @@ pub(crate) fn shader_source() -> String {
     .join("\n")
 }
 
+/// The maps one item is drawn with: its ripples, its height field or sea,
+/// and the ground under a sea.
+pub(crate) struct ItemMaps<'a> {
+    pub ripples: &'a RippleMap,
+    pub field: &'a FieldMap,
+    pub bed: &'a FieldMap,
+    pub sampler: &'a gpu::Sampler,
+}
+
+impl ItemMaps<'_> {
+    fn serials(&self) -> (u64, u64, u64) {
+        (self.ripples.serial, self.field.serial, self.bed.serial)
+    }
+}
+
 pub(crate) struct LiquidGpu {
     pub colour: gpu::RenderPipeline,
     pub depth: gpu::RenderPipeline,
@@ -112,9 +127,20 @@ impl LiquidGpu {
                 builders::uniform_entry(0, gpu::ShaderStages::VERTEX_FRAGMENT),
                 builders::texture_entry(1, gpu::ShaderStages::VERTEX_FRAGMENT),
                 builders::sampler_entry(2, gpu::ShaderStages::VERTEX_FRAGMENT),
-                // The height field: full floats, read cell by cell.
+                // The height field or sea, and the ground under a sea: full
+                // floats, read cell by cell.
                 gpu::BindGroupLayoutEntry {
                     binding: 3,
+                    visibility: gpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: gpu::BindingType::Texture {
+                        sample_type: gpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: gpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                gpu::BindGroupLayoutEntry {
+                    binding: 4,
                     visibility: gpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: gpu::BindingType::Texture {
                         sample_type: gpu::TextureSampleType::Float { filterable: false },
@@ -210,41 +236,27 @@ impl LiquidGpu {
         }
     }
 
-    /// A uniform buffer for one item, bound with `ripples` and `field`.
-    pub fn item_slot(
-        &self,
-        device: &gpu::Device,
-        ripples: &RippleMap,
-        field: &FieldMap,
-        sampler: &gpu::Sampler,
-    ) -> ItemSlot {
+    /// A uniform buffer for one item, bound with its `maps`.
+    pub fn item_slot(&self, device: &gpu::Device, maps: &ItemMaps<'_>) -> ItemSlot {
         let buffer = device.create_buffer(&gpu::BufferDescriptor {
             label: Some("liquid_item_uniform"),
             size: std::mem::size_of::<LiquidUniform>() as u64,
             usage: gpu::BufferUsages::UNIFORM | gpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = self.item_bind_group(device, &buffer, ripples, field, sampler);
+        let bind_group = self.item_bind_group(device, &buffer, maps);
         ItemSlot {
             buffer,
             bind_group,
-            bound: (ripples.serial, field.serial),
+            bound: maps.serials(),
         }
     }
 
-    /// Bind `slot` with `ripples` and `field`, if it is not already.
-    pub fn bind_maps(
-        &self,
-        device: &gpu::Device,
-        slot: &mut ItemSlot,
-        ripples: &RippleMap,
-        field: &FieldMap,
-        sampler: &gpu::Sampler,
-    ) {
-        let bound = (ripples.serial, field.serial);
-        if slot.bound != bound {
-            slot.bind_group = self.item_bind_group(device, &slot.buffer, ripples, field, sampler);
-            slot.bound = bound;
+    /// Bind `slot` with `maps`, if it is not already.
+    pub fn bind_maps(&self, device: &gpu::Device, slot: &mut ItemSlot, maps: &ItemMaps<'_>) {
+        if slot.bound != maps.serials() {
+            slot.bind_group = self.item_bind_group(device, &slot.buffer, maps);
+            slot.bound = maps.serials();
         }
     }
 
@@ -252,9 +264,7 @@ impl LiquidGpu {
         &self,
         device: &gpu::Device,
         buffer: &gpu::Buffer,
-        ripples: &RippleMap,
-        field: &FieldMap,
-        sampler: &gpu::Sampler,
+        maps: &ItemMaps<'_>,
     ) -> gpu::BindGroup {
         device.create_bind_group(&gpu::BindGroupDescriptor {
             label: Some("liquid_item_bind_group"),
@@ -266,15 +276,19 @@ impl LiquidGpu {
                 },
                 gpu::BindGroupEntry {
                     binding: 1,
-                    resource: gpu::BindingResource::TextureView(&ripples.view),
+                    resource: gpu::BindingResource::TextureView(&maps.ripples.view),
                 },
                 gpu::BindGroupEntry {
                     binding: 2,
-                    resource: gpu::BindingResource::Sampler(sampler),
+                    resource: gpu::BindingResource::Sampler(maps.sampler),
                 },
                 gpu::BindGroupEntry {
                     binding: 3,
-                    resource: gpu::BindingResource::TextureView(&field.view),
+                    resource: gpu::BindingResource::TextureView(&maps.field.view),
+                },
+                gpu::BindGroupEntry {
+                    binding: 4,
+                    resource: gpu::BindingResource::TextureView(&maps.bed.view),
                 },
             ],
         })
@@ -318,7 +332,7 @@ pub(crate) struct ItemSlot {
     pub buffer: gpu::Buffer,
     pub bind_group: gpu::BindGroup,
     /// The serials of the ripple and field maps the bind group holds.
-    bound: (u64, u64),
+    bound: (u64, u64, u64),
 }
 
 #[cfg(test)]
@@ -350,5 +364,19 @@ mod tests {
         assert!((growth - super::super::grid::RING_GROWTH).abs() < 1.0e-6);
         // The shader samples three cascades.
         assert_eq!(crate::ocean::OCEAN_CASCADES, 3);
+    }
+
+    #[test]
+    fn shader_coast_matches_the_cpu() {
+        use crate::coast::{FILM, RUNUP, SHEET, SHEET_MOST};
+        for (name, value) in [
+            ("LIQUID_RUNUP", RUNUP),
+            ("LIQUID_SHEET_SHARE", SHEET),
+            ("LIQUID_SHEET_MOST", SHEET_MOST),
+            ("LIQUID_FILM", FILM),
+        ] {
+            let line = format!("const {name}: f32 = {value};");
+            assert!(SURFACE_WGSL.contains(&line), "{line}");
+        }
     }
 }

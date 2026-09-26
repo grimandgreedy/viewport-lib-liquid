@@ -213,6 +213,8 @@ pub struct OceanField {
     generation: u64,
     time: f32,
     cascades: Vec<Cascade>,
+    height: f32,
+    period: f32,
 }
 
 /// The sea at one point.
@@ -242,6 +244,17 @@ impl OceanField {
 
     pub fn time(&self) -> f32 {
         self.time
+    }
+
+    /// The significant wave height, crest to trough: four times the
+    /// deviation of the surface's height.
+    pub fn significant_height(&self) -> f32 {
+        self.height
+    }
+
+    /// Seconds between the largest waves, at the spectrum's peak.
+    pub fn peak_period(&self) -> f32 {
+        self.period
     }
 
     /// Side of each cascade's tile, in world units.
@@ -383,7 +396,7 @@ impl Ocean {
                 * std::f32::consts::FRAC_1_SQRT_2;
             C::new(a, b).scale(size)
         };
-        let starts = (0..OCEAN_CASCADES)
+        let starts: Vec<Vec<(C, C)>> = (0..OCEAN_CASCADES)
             .map(|c| {
                 let mut out = Vec::with_capacity(n * n);
                 for y in 0..n {
@@ -396,6 +409,12 @@ impl Ocean {
                 out
             })
             .collect();
+        let variance: f32 = starts
+            .iter()
+            .flatten()
+            .map(|(a, b)| a.re * a.re + a.im * a.im + b.re * b.re + b.im * b.im)
+            .sum();
+        let peak = 0.877 * GRAVITY / (1.026 * spectrum.wind_speed.max(0.1));
         let mut ocean = Self {
             spectrum,
             starts,
@@ -405,6 +424,8 @@ impl Ocean {
                 generation: 0,
                 time: f32::NAN,
                 cascades: Vec::new(),
+                height: 4.0 * variance.sqrt(),
+                period: TAU / peak,
             }),
         };
         ocean.at(0.0);
@@ -424,6 +445,8 @@ impl Ocean {
                 generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
                 time,
                 cascades,
+                height: self.field.height,
+                period: self.field.period,
             });
         }
         Arc::clone(&self.field)
@@ -546,6 +569,12 @@ mod tests {
         }
         let significant = 4.0 * (sum / count).sqrt() as f32;
         let want = 0.21 * 8.0 * 8.0 / GRAVITY;
+        let told = field.significant_height();
+        assert!(
+            (told - significant).abs() < 0.35 * want,
+            "{told} told, {significant} found"
+        );
+        assert!(field.peak_period() > 4.0 && field.peak_period() < 8.0);
         assert!(
             significant > 0.6 * want && significant < 1.5 * want,
             "{significant} m against {want} m"

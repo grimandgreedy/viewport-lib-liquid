@@ -13,7 +13,7 @@ use viewport_lib::{Candela, Colour, LightSource, Severity};
 use super::field_map::{FieldMaps, ocean_key};
 use super::grid::{GeometryCache, GeometryKey};
 use super::packing::pack;
-use super::pipeline::{ItemSlot, LiquidGpu};
+use super::pipeline::{ItemMaps, ItemSlot, LiquidGpu};
 use super::ripple_map::RippleMaps;
 use super::targets::TargetCache;
 use crate::TYPE_NAME;
@@ -247,17 +247,23 @@ impl ItemTypePlugin for LiquidPlugin {
                 }
                 _ => None,
             };
-            let field = fields.map(field);
+            if let Some(bed) = &item.bed {
+                fields.upload(device, queue, bed);
+            }
             if let Some(field) = &item.ripples {
                 ripples.upload(device, queue, field);
             }
-            let map = ripples.map(item.ripples.as_deref());
+            let maps = ItemMaps {
+                ripples: ripples.map(item.ripples.as_deref()),
+                field: fields.map(field),
+                bed: fields.map(item.bed.as_ref().map(|b| b.id())),
+                sampler: &ripples.sampler,
+            };
             let slot = self.draws.len();
             if slot == self.slots.len() {
-                self.slots
-                    .push(gpu.item_slot(device, map, field, &ripples.sampler));
+                self.slots.push(gpu.item_slot(device, &maps));
             } else {
-                gpu.bind_maps(device, &mut self.slots[slot], map, field, &ripples.sampler);
+                gpu.bind_maps(device, &mut self.slots[slot], &maps);
             }
             queue.write_buffer(
                 &self.slots[slot].buffer,

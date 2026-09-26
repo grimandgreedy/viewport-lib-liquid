@@ -4,7 +4,7 @@
 //!
 //! The basin has a deep end, a shallow end and sloped sides, so the modes
 //! have depth, shore and things under the surface to show. The ground is an
-//! island in the open sea.
+//! island: to the south it runs down a beach into the open sea.
 
 use glam::{Mat4, Quat, Vec2, Vec3};
 
@@ -27,6 +27,23 @@ pub const LAKE_SCALE: f32 = 1.732;
 /// Half the width of the water's square, centred on the basin.
 pub const WATER_HALF_EXTENT: f32 = 13.0 * LAKE_SCALE;
 
+/// The island's south shore: the land falls away from `BEACH_TOP` to
+/// `BEACH_FOOT` (along Y) by `BEACH_DROP`, down a sand beach into the sea.
+pub const BEACH_TOP: f32 = -74.0;
+pub const BEACH_FOOT: f32 = -118.0;
+const BEACH_DROP: f32 = 4.5;
+
+/// How far the land has fallen at `y` towards the south shore: down the
+/// beach, then on down the sea floor, steeper, out of sight.
+fn beach(y: f32) -> f32 {
+    BEACH_DROP * smoothstep(BEACH_TOP, BEACH_FOOT, y) + 0.25 * (BEACH_FOOT - y).max(0.0)
+}
+
+/// The sea floor beyond the island's ground, south of the beach, so the sea
+/// darkens with depth rather than ending at the ground's edge.
+const SEA_FLOOR_SIZE: [f32; 2] = [400.0, 200.0];
+const SEA_FLOOR_CELLS: [u32; 2] = [100, 50];
+
 /// The open sea's rest level, under the island, and the middle of the stretch
 /// of it the ocean views look at, well south of the island.
 pub const OCEAN_LEVEL: f32 = -2.0;
@@ -47,8 +64,18 @@ const PIER_ROWS: u32 = 2;
 const GROUND_CELLS: u32 = 480;
 
 /// Ground height at `(x, y)`: rolling land with an oval basin at the origin,
-/// deeper towards `-x`.
+/// deeper towards `-x`, and the beach falling away to the south.
 pub fn ground_height(x: f32, y: f32) -> f32 {
+    land_height(x, y) - beach(y)
+}
+
+/// The basin's distance measure: 1 apart along `x`, squeezed along `y`.
+fn basin_radius(x: f32, y: f32) -> f32 {
+    (x * x + (y * 1.3) * (y * 1.3)).sqrt()
+}
+
+/// The ground before the beach shapes it.
+fn land_height(x: f32, y: f32) -> f32 {
     let r = basin_radius(x, y);
     let inside = 1.0 - smoothstep(4.0 * LAKE_SCALE, 11.0 * LAKE_SCALE, r);
     let depth = 1.8 + 1.2 * smoothstep(6.0 * LAKE_SCALE, -6.0 * LAKE_SCALE, x);
@@ -60,14 +87,12 @@ pub fn ground_height(x: f32, y: f32) -> f32 {
     -depth * inside + floor * inside + land
 }
 
-/// The basin's distance measure: 1 apart along `x`, squeezed along `y`.
-fn basin_radius(x: f32, y: f32) -> f32 {
-    (x * x + (y * 1.3) * (y * 1.3)).sqrt()
-}
-
-/// How much `(x, y)` is shore rather than land, from 0 to 1: round the lake.
+/// How much `(x, y)` is shore rather than land, from 0 to 1: round the lake
+/// and down the beach.
 fn shore(x: f32, y: f32) -> f32 {
-    1.0 - smoothstep(11.5 * LAKE_SCALE, 14.0 * LAKE_SCALE, basin_radius(x, y))
+    let lake = 1.0 - smoothstep(11.5 * LAKE_SCALE, 14.0 * LAKE_SCALE, basin_radius(x, y));
+    let beach = smoothstep(BEACH_TOP + 6.0, BEACH_TOP - 4.0, y);
+    lake.max(beach)
 }
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
@@ -76,7 +101,26 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 }
 
 fn ground_mesh() -> MeshData {
-    let mut mesh = primitives::grid_plane(GROUND_SIZE, GROUND_SIZE, GROUND_CELLS, GROUND_CELLS);
+    lifted(primitives::grid_plane(
+        GROUND_SIZE,
+        GROUND_SIZE,
+        GROUND_CELLS,
+        GROUND_CELLS,
+    ))
+}
+
+/// The sea floor south of the island's ground, meeting it along its edge.
+fn sea_floor_mesh() -> MeshData {
+    let [w, h] = SEA_FLOOR_SIZE;
+    let mut mesh = primitives::grid_plane(w, h, SEA_FLOOR_CELLS[0], SEA_FLOOR_CELLS[1]);
+    for p in &mut mesh.positions {
+        p[1] -= GROUND_SIZE / 2.0 + h / 2.0;
+    }
+    lifted(mesh)
+}
+
+/// `mesh`, a flat grid, lifted to the ground's height.
+fn lifted(mut mesh: MeshData) -> MeshData {
     let e = 0.05;
     for (p, n) in mesh.positions.iter_mut().zip(mesh.normals.iter_mut()) {
         let (x, y) = (p[0], p[1]);
@@ -249,6 +293,11 @@ pub enum View {
     Ocean,
     OceanLow,
     OceanHigh,
+    /// The island's south shore, where the sea breaks on the beach: from the
+    /// beach, from the water's edge, and from above.
+    Coast,
+    CoastLow,
+    CoastHigh,
     /// A person standing at the lake's east shore, the eye 1.8 m above the
     /// water, looking across it (west) and towards the sun.
     WalkLake,
@@ -256,7 +305,7 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 11] = [
+    pub const ALL: [View; 14] = [
         View::Home,
         View::Shore,
         View::Wade,
@@ -266,6 +315,9 @@ impl View {
         View::Ocean,
         View::OceanLow,
         View::OceanHigh,
+        View::Coast,
+        View::CoastLow,
+        View::CoastHigh,
         View::WalkLake,
         View::WalkLakeSun,
     ];
@@ -281,6 +333,9 @@ impl View {
             View::Ocean => "ocean",
             View::OceanLow => "ocean-low",
             View::OceanHigh => "ocean-high",
+            View::Coast => "coast",
+            View::CoastLow => "coast-low",
+            View::CoastHigh => "coast-high",
             View::WalkLake => "walk-lake",
             View::WalkLakeSun => "walk-lake-sun",
         }
@@ -312,6 +367,9 @@ impl View {
             View::Ocean => (ocean(0.0, OCEAN_LEVEL + 10.0), 30.0, 3.4, 1.45),
             View::OceanLow => (ocean(0.0, OCEAN_LEVEL + 1.5), 12.0, 3.0, 1.52),
             View::OceanHigh => (ocean(0.0, OCEAN_LEVEL), 90.0, 3.4, 0.9),
+            View::Coast => (Vec3::new(0.0, -100.0, OCEAN_LEVEL), 16.0, 3.3, 1.25),
+            View::CoastLow => (Vec3::new(4.0, -99.0, OCEAN_LEVEL), 6.0, 3.6, 1.42),
+            View::CoastHigh => (Vec3::new(0.0, -100.0, OCEAN_LEVEL), 45.0, 3.3, 0.55),
             _ => unreachable!("walking views return above"),
         };
         Camera::orbit(
@@ -378,9 +436,13 @@ pub fn build(
     let ground = res
         .upload_mesh_data(device, &ground_mesh())
         .expect("ground mesh");
+    let sea_floor = res
+        .upload_mesh_data(device, &sea_floor_mesh())
+        .expect("sea floor mesh");
     let earth = ground_material(instance, device, queue);
     let scene = instance.scene_mut();
     scene.add(Some(ground), Mat4::IDENTITY, earth);
+    scene.add(Some(sea_floor), Mat4::IDENTITY, earth);
 
     // Scanned rocks, each fitted into the unit sphere's box so it is placed
     // and scaled as a sphere would be.
