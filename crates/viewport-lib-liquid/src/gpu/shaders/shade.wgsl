@@ -132,12 +132,18 @@ fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec2<f32> {
         return vec2<f32>(0.0);
     }
     let height = max(liquid.coast.x, 0.05);
-    let period = max(liquid.coast.y, 0.5);
     let depth = liquid.coast.z - bed.x;
-    let surf = smoothstep(1.4 * height, 0.7 * height, depth) * smoothstep(-0.05, 0.1, depth);
-    let p = t / period + depth / (0.45 * height + 0.05) + 0.12 * liquid_noise(xy * 0.04);
+    // White water on each breaker's steep face and crest, its edge ragged,
+    // and a trail of foam behind it that thins out; more of it the shallower
+    // the water, as the waves break harder.
+    let surf = smoothstep(1.6 * height, 1.0 * height, depth) * smoothstep(-0.05, 0.1, depth);
+    let p = liquid_breaker_phase(xy, t, depth) + 0.05 * (liquid_noise(xy * 1.3) - 0.5)
+        + 0.03 * (liquid_noise(xy * 4.1 + vec2<f32>(3.0, 1.0)) - 0.5);
     let f = p - floor(p);
-    let breakers = surf * clamp(exp(-f * 14.0) + 0.35 * exp(-f * 3.0), 0.0, 1.0);
+    let face = smoothstep(0.84, 0.95, f);
+    let trail = 0.75 * exp(-f * 5.0);
+    let breaking = smoothstep(1.4 * height, 0.6 * height, depth);
+    let breakers = surf * clamp(max(face, trail) * (0.35 + 0.65 * breaking), 0.0, 1.0);
     // The swash's edge: a narrow line where the sheet is thinnest, and
     // fainter lace on the sheet behind it.
     let over = liquid.coast.z + liquid_swash(xy, t) - bed.x;
@@ -213,7 +219,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // So is a sea's, taken at the pixel too; where it squeezes together its
     // waves break white.
     let ocean = liquid_ocean(in.world_xy, footprint);
-    let shape_slope = field_slope + ocean.slope;
+    var shape_slope = field_slope + ocean.slope;
+    // How steep a breaking wave's face is here, where light comes through it.
+    var breaker_face = 0.0;
+    if liquid.bed.w > 0.5 {
+        // The breaking waves' own slope; the sea's shrinks in the shallows.
+        let bed = liquid_bed(in.world_xy);
+        let keep = select(1.0, liquid_shoaling(liquid.coast.z - bed.x), bed.y > 0.5);
+        let breaking = liquid_breaker_slope(in.world_xy, t);
+        shape_slope = field_slope + ocean.slope * keep + breaking;
+        breaker_face = smoothstep(0.25, 1.0, length(breaking));
+    }
     let relief = liquid_relief(in.world_xy, footprint);
     // A film calms the finest ripples where it lies.
     let film = liquid_film(in.world_xy, t, footprint);
@@ -324,6 +340,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         reflected *= mix(vec3<f32>(1.0), banded, film.x);
     }
     var colour = reflected + (1.0 - fresnel) * through;
+    // A breaker's face is thin enough near its crest for the light to come
+    // through it, green-blue, as the liquid tints it; seen from the side, not
+    // looking down on it.
+    let side_on = 1.0 - smoothstep(0.4, 0.85, dot(surface, v));
+    if breaker_face * side_on > 0.0 {
+        let lit_through = liquid_matte(in.world_rel, surface, v, exp(-liquid.absorption.rgb * 1.5) * 0.35, 1.0);
+        colour = mix(colour, lit_through + reflected, 0.6 * breaker_face * side_on);
+    }
 
     // Patches floating on top hide the liquid, except where a bubble breaks
     // through them or something has moved through lately.

@@ -222,11 +222,59 @@ const LIQUID_FILM: f32 = 0.004;
 fn liquid_swash(xy: vec2<f32>, t: f32) -> f32 {
     let height = liquid.coast.x;
     let period = max(liquid.coast.y, 0.5);
-    let along = 0.35 * sin(0.045 * xy.x + 0.7) + 0.2 * sin(0.031 * xy.y - 0.011 * xy.x);
-    let p = t / period + along;
+    let p = t / period + liquid_along(xy);
     let f = p - floor(p);
     let surge = smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.25, 1.0, f));
     return LIQUID_RUNUP * height * surge;
+}
+
+// Where world `xy` along the shore is in the waves' arrival.
+fn liquid_along(xy: vec2<f32>) -> f32 {
+    return 0.35 * sin(0.045 * xy.x + 0.7) + 0.2 * sin(0.031 * xy.y - 0.011 * xy.x)
+        + 0.06 * sin(0.23 * xy.x + 0.17 * xy.y) + 0.04 * sin(0.37 * xy.x - 0.29 * xy.y + 1.1);
+}
+
+// The breaking waves' phase at `xy` over `depth`: crests lie along lines of
+// equal depth and run in to the shore each period.
+fn liquid_breaker_phase(xy: vec2<f32>, t: f32, depth: f32) -> f32 {
+    let height = max(liquid.coast.x, 0.05);
+    return t / max(liquid.coast.y, 0.5) + depth / (0.45 * height + 0.05) + liquid_along(xy);
+}
+
+// How far the breaking waves lift the surface at `xy` over `depth`: a bore
+// with a steep face ahead of its crest and a long back, breaking in sections.
+fn liquid_breaker(xy: vec2<f32>, t: f32, depth: f32) -> f32 {
+    if depth <= 0.0 {
+        return 0.0;
+    }
+    let height = max(liquid.coast.x, 0.05);
+    let zone = smoothstep(1.6 * height, 1.0 * height, depth);
+    let sections = 0.7 + 0.3 * sin(0.11 * xy.x + 1.3) * cos(0.07 * xy.x - 0.05 * xy.y);
+    let size = min(0.6 * depth, 0.5 * height) * zone * sections;
+    let p = liquid_breaker_phase(xy, t, depth);
+    let f = p - floor(p);
+    var shape = 1.0 - smoothstep(0.0, 0.88, f);
+    if f > 0.88 {
+        shape = smoothstep(0.88, 1.0, f);
+    }
+    return size * (shape - 0.3);
+}
+
+// The slope the breaking waves give the surface at `xy`, across a few
+// tenths of a metre; zero away from the ground.
+fn liquid_breaker_slope(xy: vec2<f32>, t: f32) -> vec2<f32> {
+    let e = 0.15;
+    let level = liquid.coast.z;
+    let a = liquid_bed(xy + vec2<f32>(e, 0.0));
+    let b = liquid_bed(xy - vec2<f32>(e, 0.0));
+    let c = liquid_bed(xy + vec2<f32>(0.0, e));
+    let d = liquid_bed(xy - vec2<f32>(0.0, e));
+    if a.y * b.y * c.y * d.y < 0.5 {
+        return vec2<f32>(0.0);
+    }
+    let dx = liquid_breaker(xy + vec2<f32>(e, 0.0), t, level - a.x) - liquid_breaker(xy - vec2<f32>(e, 0.0), t, level - b.x);
+    let dy = liquid_breaker(xy + vec2<f32>(0.0, e), t, level - c.x) - liquid_breaker(xy - vec2<f32>(0.0, e), t, level - d.x);
+    return vec2<f32>(dx, dy) / (2.0 * e);
 }
 
 // How much of its waves a sea keeps over `depth` of water.
@@ -303,6 +351,12 @@ fn vs_main(
         let level = liquid.coast.z;
         let keep = select(1.0, liquid_shoaling(level - bed.x), bed.y > 0.5);
         var z = liquid.centre_rel.z + s.height + ocean.offset.z * keep;
+        if bed.y > 0.5 {
+            // Where the rings are too far apart for a breaker's face, it is
+            // left to the pixels' shading rather than drawn as a jagged edge.
+            let held = 1.0 - smoothstep(0.3, 0.9, spacing);
+            z += liquid_breaker(world_xy, liquid.centre_rel.w, level - bed.x) * held;
+        }
         if bed.y > 0.5 {
             let to_rel = liquid.centre_rel.z - level;
             let wash = level + liquid_swash(world_xy, liquid.centre_rel.w);

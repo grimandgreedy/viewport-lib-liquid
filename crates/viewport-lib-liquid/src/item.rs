@@ -140,7 +140,9 @@ impl LiquidItem {
                         normal,
                     });
                 };
-                let wash = waves.level + coast::swash(xy, self.time, height, field.peak_period());
+                let period = field.peak_period();
+                let sea = sea + coast::breaker(xy, self.time, waves.level - bed, height, period);
+                let wash = waves.level + coast::swash(xy, self.time, height, period);
                 let surface = coast::over_bed(sea, bed, wash)?;
                 Some(SurfaceSample {
                     height: surface,

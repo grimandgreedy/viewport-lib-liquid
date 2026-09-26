@@ -27,10 +27,48 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 /// surge rises quickly and drains slowly, and stretches of beach a little
 /// apart are out of step.
 pub fn swash(xy: glam::Vec2, time: f32, height: f32, period: f32) -> f32 {
-    let along = 0.35 * (0.045 * xy.x + 0.7).sin() + 0.2 * (0.031 * xy.y - 0.011 * xy.x).sin();
-    let f = (time / period.max(0.5) + along).rem_euclid(1.0);
+    let f = (time / period.max(0.5) + along(xy)).rem_euclid(1.0);
     let surge = smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.25, 1.0, f));
     RUNUP * height * surge
+}
+
+/// Where world `xy` along the shore is in the waves' arrival: added to
+/// their phase, so stretches of beach a little apart are out of step and the
+/// crests are not one smooth line.
+fn along(xy: glam::Vec2) -> f32 {
+    0.35 * (0.045 * xy.x + 0.7).sin()
+        + 0.2 * (0.031 * xy.y - 0.011 * xy.x).sin()
+        + 0.06 * (0.23 * xy.x + 0.17 * xy.y).sin()
+        + 0.04 * (0.37 * xy.x - 0.29 * xy.y + 1.1).sin()
+}
+
+/// The phase of the breaking waves at world `xy` over `depth` of water, its
+/// whole part counting waves: each crest lies along a line of equal depth,
+/// so along the shore, and runs in towards shallower water each period.
+pub fn breaker_phase(xy: glam::Vec2, time: f32, depth: f32, height: f32, period: f32) -> f32 {
+    time / period.max(0.5) + depth / (0.45 * height.max(0.05) + 0.05) + along(xy)
+}
+
+/// How far the breaking waves lift the surface at world `xy` over `depth`
+/// of water. In the surf zone each wave is a bore with a steep face running
+/// in ahead of its crest and a long back behind, as tall as the water is
+/// deep allows; it breaks in sections, taller in some stretches than others.
+pub fn breaker(xy: glam::Vec2, time: f32, depth: f32, height: f32, period: f32) -> f32 {
+    if depth <= 0.0 {
+        return 0.0;
+    }
+    let zone = smoothstep(1.6 * height, 1.0 * height, depth);
+    let sections = 0.7 + 0.3 * (0.11 * xy.x + 1.3).sin() * (0.07 * xy.x - 0.05 * xy.y).cos();
+    let size = (0.6 * depth).min(0.5 * height) * zone * sections;
+    let f = breaker_phase(xy, time, depth, height, period).rem_euclid(1.0);
+    // The face rises over the last eighth to the crest at the wrap; the back
+    // falls away behind it.
+    let shape = if f > 0.88 {
+        smoothstep(0.88, 1.0, f)
+    } else {
+        1.0 - smoothstep(0.0, 0.88, f)
+    };
+    size * (shape - 0.3)
 }
 
 /// How much of its waves a sea keeps over `depth` of water, for waves
@@ -64,6 +102,26 @@ mod tests {
         assert!(least < 0.05, "{least}");
         // The same a period later.
         assert!((swash(at, 1.3, 1.0, 8.0) - swash(at, 9.3, 1.0, 8.0)).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn breakers_lift_the_surf_zone_only_and_reach_the_beach_in_step_with_the_swash() {
+        let at = Vec2::new(10.0, -100.0);
+        // None in deep water or on the beach.
+        assert_eq!(breaker(at, 1.0, 5.0, 1.0, 8.0), 0.0);
+        assert_eq!(breaker(at, 1.0, -0.1, 1.0, 8.0), 0.0);
+        // In the surf zone the surface rises and falls as they pass.
+        let lift: Vec<f32> = (0..80)
+            .map(|i| breaker(at, i as f32 * 0.1, 0.8, 1.0, 8.0))
+            .collect();
+        let (lo, hi) = lift
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        assert!(hi > 0.15 && lo < -0.05, "{lo} to {hi}");
+        // At the waterline a wave's phase is the swash's.
+        let f = breaker_phase(at, 2.0, 0.0, 1.0, 8.0).rem_euclid(1.0);
+        let g = (2.0 / 8.0 + along(at)).rem_euclid(1.0);
+        assert!((f - g).abs() < 1.0e-5);
     }
 
     #[test]
