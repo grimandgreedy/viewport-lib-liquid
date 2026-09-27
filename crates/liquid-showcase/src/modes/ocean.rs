@@ -1,11 +1,12 @@
 //! Ocean: the open sea south of the land, from a spectrum the wind sets, out
 //! to the horizon, breaking on the beach along the coast. Buoys ride it
-//! through the item's queries, so they sit on the waves that are drawn.
+//! through the item's queries, so they sit on the waves that are drawn, and a
+//! moored ship floats on the push the sea puts on its hull.
 
 use std::sync::Arc;
 
 use eframe::egui;
-use glam::{DVec2, Mat4, Quat, Vec2, Vec3};
+use glam::{DVec2, DVec3, Mat4, Quat, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{Colour, FrameData, Material, NodeId, primitives};
 use viewport_lib_liquid::{
@@ -13,6 +14,8 @@ use viewport_lib_liquid::{
 };
 
 use super::look_ui;
+use crate::model::Model;
+use crate::ship::Ship;
 use crate::stage::{self, BEACH_FOOT, OCEAN_CENTRE, OCEAN_LEVEL};
 
 /// Where the buoys are moored, about the sea's middle.
@@ -23,6 +26,11 @@ const BUOYS: [[f32; 2]; 5] = [
     [22.0, 10.0],
     [-8.0, 24.0],
 ];
+
+/// Where the ship is moored, about the sea's middle, and which way its bow
+/// points, in radians from +X.
+const SHIP_AT: [f32; 2] = [-4.0, -22.0];
+const SHIP_HEADING: f32 = 0.25;
 
 const SEED: u64 = 17;
 
@@ -60,10 +68,27 @@ pub struct Ocean {
     buoys: Vec<NodeId>,
     /// The ground under the sea along the south shore.
     bed: Arc<HeightField>,
+    /// `None` when its asset could not be read.
+    ship: Option<Ship>,
+    /// The scene time the ship was last stepped to.
+    ship_time: Option<f32>,
 }
 
 impl Ocean {
-    pub fn build(instance: &mut ViewportInstance, device: &viewport_lib::gpu::Device) -> Self {
+    pub fn build(
+        instance: &mut ViewportInstance,
+        device: &viewport_lib::gpu::Device,
+        ship: Option<&Model>,
+    ) -> Self {
+        let anchor = Vec2::from(OCEAN_CENTRE) + Vec2::from(SHIP_AT);
+        let ship = ship.and_then(|model| {
+            Ship::new(
+                instance,
+                model,
+                DVec3::new(anchor.x as f64, anchor.y as f64, OCEAN_LEVEL as f64),
+                SHIP_HEADING,
+            )
+        });
         let res = instance.resources_mut();
         let float = res
             .upload_mesh_data(device, &primitives::cylinder(0.6, 1.2, 24))
@@ -91,6 +116,8 @@ impl Ocean {
             kind: sea_water(),
             heading: 0.0,
             buoys,
+            ship,
+            ship_time: None,
         }
     }
 
@@ -98,6 +125,9 @@ impl Ocean {
         let scene = instance.scene_mut();
         for node in &self.buoys {
             scene.set_visible(*node, visible);
+        }
+        if let Some(ship) = &self.ship {
+            ship.set_visible(instance, visible);
         }
     }
 
@@ -130,6 +160,21 @@ impl Ocean {
             );
             scene.set_local_transform(*node, model);
         }
+        if let Some(ship) = &mut self.ship {
+            // A step back in time is the clock being reset: start again.
+            let dt = match self.ship_time {
+                Some(last) if time >= last => time - last,
+                _ => {
+                    ship.reset();
+                    0.0
+                }
+            };
+            if dt > 0.0 {
+                ship.step(&item, dt);
+            }
+            self.ship_time = Some(time);
+            ship.place(instance);
+        }
     }
 
     pub fn submit(&self, frame: &mut FrameData, time: f32) {
@@ -152,7 +197,7 @@ impl Ocean {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Ocean");
-        ui.label("The open sea, from a spectrum the wind sets, out to the horizon. The wind raises the waves; crests are pulled sharp, and break white where the surface squeezes together. The buoys ride it through the item's queries, so they sit on the waves that are drawn.");
+        ui.label("The open sea, from a spectrum the wind sets, out to the horizon. The wind raises the waves; crests are pulled sharp, and break white where the surface squeezes together. The buoys ride it through the item's queries, and the ship floats on the push the sea puts on its hull, moored so it stays in view.");
         ui.separator();
         ui.add(egui::Slider::new(&mut self.spectrum.wind_speed, 0.0..=20.0).text("wind m/s"));
         ui.add(egui::Slider::new(&mut self.heading, -180.0..=180.0).text("wind heading"));

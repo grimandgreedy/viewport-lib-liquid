@@ -13,6 +13,8 @@ mod ocean;
 mod ripples;
 mod wave_ui;
 
+use crate::model::Model;
+use crate::ship::SHIP;
 use eframe::egui;
 use viewport_lib::FrameData;
 use viewport_lib::runners::ViewportInstance;
@@ -95,11 +97,13 @@ impl Modes {
         instance
             .install_plugin(Liquid, device, queue)
             .expect("liquid plugin");
+        // The Dutch ship the ocean floats.
+        let ship = Model::load(instance, device, queue, SHIP);
         Self {
             lake: lake::Lake::default(),
             ripples: ripples::Ripples::build(instance, device),
             floating: floating::Floating::build(instance, device, queue),
-            ocean: ocean::Ocean::build(instance, device),
+            ocean: ocean::Ocean::build(instance, device, ship.as_ref()),
         }
     }
 

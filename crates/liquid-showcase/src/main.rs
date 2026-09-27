@@ -12,6 +12,7 @@ mod clock;
 mod dump;
 mod model;
 mod modes;
+mod ship;
 mod stage;
 
 use std::path::PathBuf;
