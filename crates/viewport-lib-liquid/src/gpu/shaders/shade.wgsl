@@ -146,7 +146,7 @@ fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec2<f32> {
     let breakers = surf * clamp(max(face, trail) * (0.35 + 0.65 * breaking), 0.0, 1.0);
     // The swash's edge: a narrow line where the sheet is thinnest, and
     // fainter lace on the sheet behind it.
-    let over = liquid.coast.z + liquid_swash(xy, t) - bed.x;
+    let over = liquid.coast.z + liquid_swash(xy, t) - bed.z;
     let beach = smoothstep(0.2, -0.1, depth);
     let edge = smoothstep(0.0, 0.004, over) * (1.0 - smoothstep(0.008, 0.03, over));
     let lace = 0.3 * smoothstep(0.0, 0.01, over) * (1.0 - smoothstep(0.03, 0.12, over));
@@ -225,6 +225,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if liquid.bed.w > 0.5 {
         // The breaking waves' own slope; the sea's shrinks in the shallows.
         let bed = liquid_bed(in.world_xy);
+        // Past the swash's reach the ground is dry: cut here rather than at
+        // the mesh's corners, so its edge is as smooth as the ground.
+        if bed.y > 0.5 && liquid.coast.z + liquid_swash(in.world_xy, t) < bed.z {
+            discard;
+        }
         let keep = select(1.0, liquid_shoaling(liquid.coast.z - bed.x), bed.y > 0.5);
         let breaking = liquid_breaker_slope(in.world_xy, t);
         shape_slope = field_slope + ocean.slope * keep + breaking;

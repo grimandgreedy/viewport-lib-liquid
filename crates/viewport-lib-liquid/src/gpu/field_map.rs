@@ -185,6 +185,21 @@ impl FieldMaps {
         });
     }
 
+    /// Make sure `bed`, the ground under a sea, is uploaded as it stands,
+    /// with how high water must stand to reach each cell in place of the
+    /// fourth channel.
+    pub fn upload_bed(&mut self, device: &gpu::Device, queue: &gpu::Queue, bed: &HeightField) {
+        let size = [bed.cols(), bed.rows()];
+        self.upload_with(device, queue, bed.id(), bed.generation(), size, || {
+            let mut texels = texels(bed);
+            let cols = bed.cols() as usize;
+            for (i, reach) in bed.reach().iter().enumerate() {
+                texels[(i / cols) * 2 * cols + i % cols][3] = *reach;
+            }
+            texels
+        });
+    }
+
     /// Make sure `ocean` is uploaded as it stands. Its id is kept apart from
     /// the fields'.
     pub fn upload_ocean(&mut self, device: &gpu::Device, queue: &gpu::Queue, ocean: &OceanField) {

@@ -248,7 +248,7 @@ impl ItemTypePlugin for LiquidPlugin {
                 _ => None,
             };
             if let Some(bed) = &item.bed {
-                fields.upload(device, queue, bed);
+                fields.upload_bed(device, queue, bed);
             }
             if let Some(field) = &item.ripples {
                 ripples.upload(device, queue, field);

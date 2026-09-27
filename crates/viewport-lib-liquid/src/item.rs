@@ -124,17 +124,17 @@ impl LiquidItem {
                 let n = w.normal;
                 // Near the shore the waves shrink, and the swash runs up the
                 // beach over them.
-                let bed = self
-                    .bed
-                    .as_ref()
-                    .and_then(|b| b.sample(xy.as_dvec2()))
-                    .map(|b| b.height);
+                let ground = self.bed.as_ref().and_then(|b| {
+                    let at = xy.as_dvec2();
+                    Some((b.sample(at)?.height, b.reach_at(at)?))
+                });
+                let bed = ground.map(|g| g.0);
                 let height = field.significant_height();
                 let keep = bed.map_or(1.0, |b| coast::shoaling(waves.level - b, height));
                 let sea = w.height + o.displacement.z * keep;
                 let slope = o.slope * keep;
                 let normal = Vec3::new(n.x - slope.x * n.z, n.y - slope.y * n.z, n.z).normalize();
-                let Some(bed) = bed else {
+                let Some((bed, reach)) = ground else {
                     return Some(SurfaceSample {
                         height: sea,
                         normal,
@@ -143,7 +143,7 @@ impl LiquidItem {
                 let period = field.peak_period();
                 let sea = sea + coast::breaker(xy, self.time, waves.level - bed, height, period);
                 let wash = waves.level + coast::swash(xy, self.time, height, period);
-                let surface = coast::over_bed(sea, bed, wash)?;
+                let surface = coast::over_bed(sea, bed, reach, wash)?;
                 Some(SurfaceSample {
                     height: surface,
                     normal: if surface > sea { Vec3::Z } else { normal },

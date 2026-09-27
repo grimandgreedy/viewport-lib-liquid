@@ -192,24 +192,26 @@ fn liquid_ocean(xy: vec2<f32>, footprint: f32) -> LiquidOcean {
     return out;
 }
 
-// The ground under a sea at world `xy`, in world z (x), and one where the
-// item has ground there (y).
-fn liquid_bed(xy: vec2<f32>) -> vec2<f32> {
+// The ground under a sea at world `xy`, in world z (x), one where the item
+// has ground there (y), and how high water must stand to reach it from the
+// open sea (z).
+fn liquid_bed(xy: vec2<f32>) -> vec3<f32> {
     if liquid.bed.w < 0.5 {
-        return vec2<f32>(0.0);
+        return vec3<f32>(0.0);
     }
     let size = vec2<i32>(textureDimensions(liquid_bed_map));
     let cols = size.x / 2;
     let last = vec2<f32>(f32(cols - 1), f32(size.y - 1));
     let g = (xy - liquid.bed.xy) / liquid.bed.z;
     if any(g < vec2<f32>(0.0)) || any(g > last) {
-        return vec2<f32>(0.0);
+        return vec3<f32>(0.0);
     }
     let c = min(vec2<i32>(floor(g)), vec2<i32>(cols - 2, size.y - 2));
     let f = g - vec2<f32>(c);
-    let a = mix(textureLoad(liquid_bed_map, c, 0).x, textureLoad(liquid_bed_map, c + vec2<i32>(1, 0), 0).x, f.x);
-    let b = mix(textureLoad(liquid_bed_map, c + vec2<i32>(0, 1), 0).x, textureLoad(liquid_bed_map, c + vec2<i32>(1, 1), 0).x, f.x);
-    return vec2<f32>(mix(a, b, f.y), 1.0);
+    let a = mix(textureLoad(liquid_bed_map, c, 0).xw, textureLoad(liquid_bed_map, c + vec2<i32>(1, 0), 0).xw, f.x);
+    let b = mix(textureLoad(liquid_bed_map, c + vec2<i32>(0, 1), 0).xw, textureLoad(liquid_bed_map, c + vec2<i32>(1, 1), 0).xw, f.x);
+    let m = mix(a, b, f.y);
+    return vec3<f32>(m.x, 1.0, m.y);
 }
 
 // The coast's sums: keep in step with the CPU's.
@@ -217,6 +219,9 @@ const LIQUID_RUNUP: f32 = 0.35;
 const LIQUID_SHEET_SHARE: f32 = 0.12;
 const LIQUID_SHEET_MOST: f32 = 0.15;
 const LIQUID_FILM: f32 = 0.004;
+// How far past the swash's reach, in height, the surface still lies on the
+// ground for the pixels to cut.
+const LIQUID_REACH_MARGIN: f32 = 0.4;
 
 // How high above the sea's rest level the swash has run at world `xy`.
 fn liquid_swash(xy: vec2<f32>, t: f32) -> f32 {
@@ -360,8 +365,13 @@ fn vs_main(
         if bed.y > 0.5 {
             let to_rel = liquid.centre_rel.z - level;
             let wash = level + liquid_swash(world_xy, liquid.centre_rel.w);
-            if bed.x < wash {
-                z = max(z, bed.x + min(LIQUID_SHEET_SHARE * (wash - bed.x), LIQUID_SHEET_MOST) + LIQUID_FILM + to_rel);
+            if bed.z < wash {
+                z = max(z, bed.x + min(LIQUID_SHEET_SHARE * (wash - bed.z), LIQUID_SHEET_MOST) + LIQUID_FILM + to_rel);
+            } else if bed.z < wash + LIQUID_REACH_MARGIN {
+                // Just past the swash's reach, the surface lies on the ground
+                // so the pixels can draw its edge where it falls between
+                // corners, rather than along the mesh.
+                z = bed.x + LIQUID_FILM + to_rel;
             } else {
                 z = bed.x - 0.2 + to_rel;
             }

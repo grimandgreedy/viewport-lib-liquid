@@ -17,6 +17,11 @@ pub(crate) const SHEET: f32 = 0.12;
 pub(crate) const SHEET_MOST: f32 = 0.15;
 pub(crate) const FILM: f32 = 0.004;
 
+/// How much higher water must stand to reach a metre further over ground
+/// no higher, so a hollow behind a rise fills from the gap in, the further
+/// the later, rather than all at once.
+pub(crate) const REACH_RISE: f32 = 0.02;
+
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -77,12 +82,70 @@ pub fn shoaling(depth: f32, height: f32) -> f32 {
     smoothstep(0.0, 1.5 * height.max(0.05), depth)
 }
 
-/// The surface over ground at `bed`, where the sea's waves alone would put it
-/// at `waves` and its swash has run up to `wash`: the waves, or the swash's
-/// thin sheet over the ground where that is higher; `None` where the ground
-/// stands above the swash and is dry.
-pub fn over_bed(waves: f32, bed: f32, wash: f32) -> Option<f32> {
-    (bed < wash).then(|| waves.max(bed + (SHEET * (wash - bed)).min(SHEET_MOST) + FILM))
+/// The surface over ground at `bed`, which water reaches standing at `reach`
+/// (see [`reach`]), where the sea's waves alone would put it at `waves` and
+/// its swash has run up to `wash`: the waves, or the swash's thin sheet over
+/// the ground where that is higher; `None` where the swash does not reach.
+pub fn over_bed(waves: f32, bed: f32, reach: f32, wash: f32) -> Option<f32> {
+    (reach < wash).then(|| waves.max(bed + (SHEET * (wash - reach)).min(SHEET_MOST) + FILM))
+}
+
+/// How high water must stand to reach each cell of a grid of ground
+/// `heights`, `cols` by `rows` and `cell` apart, running in from its edges:
+/// over the lowest way in, and `REACH_RISE` higher for each unit it runs over
+/// ground no higher. Ground in a hollow is reached only once the water tops
+/// the rise round it, so it is not wetted from below.
+pub(crate) fn reach(cols: u32, rows: u32, cell: f32, heights: &[f32]) -> Vec<f32> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+
+    #[derive(PartialEq)]
+    struct Level(f32);
+    impl Eq for Level {}
+    impl PartialOrd for Level {
+        fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Ord for Level {
+        fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+            self.0.total_cmp(&other.0)
+        }
+    }
+
+    let (cols, rows) = (cols as usize, rows as usize);
+    let mut out = vec![f32::INFINITY; cols * rows];
+    let mut queue = BinaryHeap::new();
+    for y in 0..rows {
+        for x in 0..cols {
+            if x == 0 || y == 0 || x == cols - 1 || y == rows - 1 {
+                let i = y * cols + x;
+                out[i] = heights[i];
+                queue.push(Reverse((Level(heights[i]), i)));
+            }
+        }
+    }
+    let rise = REACH_RISE * cell;
+    while let Some(Reverse((Level(level), i))) = queue.pop() {
+        if level > out[i] {
+            continue;
+        }
+        let (x, y) = (i % cols, i / cols);
+        let next = [
+            (x > 0).then(|| i - 1),
+            (x + 1 < cols).then(|| i + 1),
+            (y > 0).then(|| i - cols),
+            (y + 1 < rows).then(|| i + cols),
+        ];
+        for j in next.into_iter().flatten() {
+            let to = heights[j].max(level + rise);
+            if to < out[j] {
+                out[j] = to;
+                queue.push(Reverse((Level(to), j)));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -131,10 +194,42 @@ mod tests {
         assert!(shoaling(0.5, 1.0) > 0.0 && shoaling(0.5, 1.0) < 1.0);
         // Ground under the swash's top is covered by a thin sheet; above it
         // is dry.
-        let sheet = over_bed(-2.0, -1.8, -1.5).expect("covered");
+        let sheet = over_bed(-2.0, -1.8, -1.8, -1.5).expect("covered");
         assert!(sheet > -1.8 && sheet < -1.7);
-        assert!(over_bed(-2.0, -1.4, -1.5).is_none());
+        assert!(over_bed(-2.0, -1.4, -1.4, -1.5).is_none());
         // Deep water is the waves.
-        assert_eq!(over_bed(-1.9, -6.0, -1.9), Some(-1.9));
+        assert_eq!(over_bed(-1.9, -6.0, -6.0, -1.9), Some(-1.9));
+        // A hollow the swash has not topped the rise round stays dry.
+        assert!(over_bed(-2.0, -1.8, -1.2, -1.5).is_none());
+    }
+
+    #[test]
+    fn water_reaches_a_hollow_only_over_the_rise_round_it() {
+        // A beach rising along X from under the sea, a ridge at 4, and a
+        // hollow behind it, walled in along the field's other edges.
+        let profile = [-2.0, -1.5, -1.0, -0.6, -0.4, -0.9, -1.0, -0.9, -0.3, 0.0];
+        let (cols, rows) = (profile.len() as u32, 5);
+        let heights: Vec<f32> = (0..rows)
+            .flat_map(|y| {
+                profile.iter().enumerate().map(move |(x, h)| {
+                    if (y == 0 || y == rows - 1) && x > 0 {
+                        1.0
+                    } else {
+                        *h
+                    }
+                })
+            })
+            .collect();
+        let reach = reach(cols, rows, 1.0, &heights);
+        let at = |x: usize| reach[2 * cols as usize + x];
+        // Up the open beach the water needs only to stand over the ground.
+        assert!((at(1) - -1.5).abs() < 1.0e-6 && (at(3) - -0.6).abs() < 1.0e-6);
+        // The hollow is reached over the ridge, later the further in.
+        assert!(
+            at(5) > -0.4 && at(6) > at(5) && at(6) < -0.3,
+            "{} {}",
+            at(5),
+            at(6)
+        );
     }
 }

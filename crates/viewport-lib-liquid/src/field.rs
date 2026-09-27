@@ -13,6 +13,7 @@
 //! ground there, and the scene hides it, as it hides any surface under the
 //! ground. The surface meets the ground with the item's shore softness.
 
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use glam::{DVec2, Vec2};
@@ -31,6 +32,9 @@ pub struct HeightField {
     rows: u32,
     heights: Vec<f32>,
     flow: Vec<Vec2>,
+    /// As the ground under a sea: how high water must stand to reach each
+    /// cell from the field's edges, worked out when first asked for.
+    reach: OnceLock<Vec<f32>>,
 }
 
 /// The field at one point.
@@ -65,6 +69,7 @@ impl HeightField {
             rows,
             heights,
             flow: Vec::new(),
+            reach: OnceLock::new(),
         }
     }
 
@@ -132,6 +137,15 @@ impl HeightField {
 
     fn changed(&mut self) {
         self.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        self.reach = OnceLock::new();
+    }
+
+    /// As the ground under a sea, how high the water must stand to reach
+    /// each cell from the field's edges, row by row.
+    pub(crate) fn reach(&self) -> &[f32] {
+        self.reach.get_or_init(|| {
+            crate::coast::reach(self.cols, self.rows, self.cell_size, &self.heights)
+        })
     }
 
     /// The middle and half size of the field in world XY, from the first
@@ -142,8 +156,9 @@ impl HeightField {
         (self.origin + half.as_dvec2(), half)
     }
 
-    /// The field at world `xy`, blended between cells, or `None` outside it.
-    pub fn sample(&self, xy: DVec2) -> Option<FieldSample> {
+    /// The four cells about world `xy` and how far across them it is, or
+    /// `None` outside the field.
+    fn corners(&self, xy: DVec2) -> Option<([usize; 4], Vec2)> {
         let g = ((xy - self.origin) / self.cell_size as f64).as_vec2();
         let last = Vec2::new((self.cols - 1) as f32, (self.rows - 1) as f32);
         if g.x < 0.0 || g.y < 0.0 || g.x > last.x || g.y > last.y {
@@ -153,7 +168,23 @@ impl HeightField {
         let y0 = (g.y.floor() as u32).min(self.rows - 2);
         let f = g - Vec2::new(x0 as f32, y0 as f32);
         let i = |x: u32, y: u32| (y * self.cols + x) as usize;
-        let corners = [i(x0, y0), i(x0 + 1, y0), i(x0, y0 + 1), i(x0 + 1, y0 + 1)];
+        Some((
+            [i(x0, y0), i(x0 + 1, y0), i(x0, y0 + 1), i(x0 + 1, y0 + 1)],
+            f,
+        ))
+    }
+
+    /// As the ground under a sea, how high the water must stand to reach
+    /// world `xy`, or `None` outside the field.
+    pub(crate) fn reach_at(&self, xy: DVec2) -> Option<f32> {
+        let (corners, f) = self.corners(xy)?;
+        let [a, b, c, d] = corners.map(|i| self.reach()[i]);
+        Some((a * (1.0 - f.x) + b * f.x) * (1.0 - f.y) + (c * (1.0 - f.x) + d * f.x) * f.y)
+    }
+
+    /// The field at world `xy`, blended between cells, or `None` outside it.
+    pub fn sample(&self, xy: DVec2) -> Option<FieldSample> {
+        let (corners, f) = self.corners(xy)?;
         let [h00, h10, h01, h11] = corners.map(|c| self.heights[c]);
         let height =
             (h00 * (1.0 - f.x) + h10 * f.x) * (1.0 - f.y) + (h01 * (1.0 - f.x) + h11 * f.x) * f.y;

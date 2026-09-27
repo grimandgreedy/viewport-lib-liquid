@@ -30,7 +30,7 @@ const SEED: u64 = 17;
 /// run up: the beach from a little above the highest swash down to where the
 /// sea is too deep to feel it.
 fn shore() -> HeightField {
-    let (cell, cols, rows) = (0.5, 1601u32, 101u32);
+    let (cell, cols, rows) = (1.0, 801u32, 91u32);
     let origin = DVec2::new(-400.0, f64::from(BEACH_FOOT) - 2.0);
     let heights = (0..rows)
         .flat_map(|y| (0..cols).map(move |x| (x, y)))
