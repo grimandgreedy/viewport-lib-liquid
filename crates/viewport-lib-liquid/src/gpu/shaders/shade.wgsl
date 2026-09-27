@@ -125,11 +125,13 @@ fn liquid_film_colour(thickness: f32, cos_view: f32) -> vec3<f32> {
 // it runs thin up the beach. The lines follow the depth, so they lie along
 // the shore and bend with it. None away from the shore or with no ground.
 // Also how much this is the beach (y), where the swash draws its own foam in
-// place of the shore's.
-fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec2<f32> {
+// place of the shore's, and how much of the swash's sheet its foam covers
+// (z): the broken wave's foam carried up the beach, a dense band at the front
+// and torn sheets behind, left as scattered blobs as it drains.
+fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec3<f32> {
     let bed = liquid_bed(xy);
     if bed.y < 0.5 {
-        return vec2<f32>(0.0);
+        return vec3<f32>(0.0);
     }
     let height = max(liquid.coast.x, 0.05);
     let depth = liquid.coast.z - bed.x;
@@ -144,13 +146,36 @@ fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec2<f32> {
     let trail = 0.75 * exp(-f * 5.0);
     let breaking = smoothstep(1.4 * height, 0.6 * height, depth);
     let breakers = surf * clamp(max(face, trail) * (0.35 + 0.65 * breaking), 0.0, 1.0);
-    // The swash's edge: a narrow line where the sheet is thinnest, and
-    // fainter lace on the sheet behind it.
+    // The swash's sheet: how far it stands over where it reaches, how much
+    // this is the beach, and how fresh its foam is: all of it while it runs
+    // up, thinning as it drains back.
     let over = liquid.coast.z + liquid_swash(xy, t) - bed.z;
     let beach = smoothstep(0.2, -0.1, depth);
-    let edge = smoothstep(0.0, 0.004, over) * (1.0 - smoothstep(0.008, 0.03, over));
-    let lace = 0.3 * smoothstep(0.0, 0.01, over) * (1.0 - smoothstep(0.03, 0.12, over));
-    return vec2<f32>(max(breakers, max(edge, lace) * beach), beach);
+    let p_wash = t / max(liquid.coast.y, 0.5) + liquid_along(xy);
+    let f_wash = p_wash - floor(p_wash);
+    let fresh = 1.0 - smoothstep(0.15, 0.7, f_wash);
+    // Each wave brings its own foam: the pattern is drawn afresh for each,
+    // and slides up the beach a little as it runs.
+    let wave = floor(p_wash);
+    var q = xy * 2.2 + vec2<f32>(fract(wave * 0.37) * 41.0, fract(wave * 0.61) * 29.0);
+    // Warped, so the holes are torn shapes rather than the noise's grid.
+    q += 1.2 * vec2<f32>(liquid_noise(q * 0.4) - 0.5, liquid_noise(q * 0.4 + vec2<f32>(7.3, 2.1)) - 0.5);
+    let n = liquid_noise(q) * 0.45 + liquid_noise(q * 2.3 + vec2<f32>(4.2, 1.7)) * 0.3
+        + liquid_noise(q * 5.9 + vec2<f32>(0.6, 3.3)) * 0.25;
+    // Bubbles: the finest grain, which breaks up every edge.
+    let bubbles = liquid_noise(xy * 31.0) * 0.6 + liquid_noise(xy * 67.0 + vec2<f32>(2.2, 5.1)) * 0.4;
+    let m = n + 0.12 * (bubbles - 0.5);
+    // A dense band along the front, ragged; behind it torn sheets, the holes
+    // opening wider as it drains until only blobs are left.
+    let ragged = over + 0.03 * (n - 0.5);
+    let front = smoothstep(0.0, 0.006, ragged) * (1.0 - smoothstep(0.05, 0.11, ragged))
+        * (0.55 + 0.45 * fresh);
+    let holes = mix(0.76, 0.42, fresh);
+    let body = smoothstep(holes, holes + 0.04, m) * (0.5 + 0.5 * fresh)
+        * (0.75 + 0.25 * smoothstep(0.3, 0.7, bubbles));
+    // It thins out into the shallows rather than stopping at the waterline.
+    let swash = max(front, body) * smoothstep(0.0, 0.003, over) * smoothstep(0.6, -0.1, depth);
+    return vec3<f32>(breakers, beach, swash);
 }
 
 // How much brighter (or darker) the ripples' caustics make sunlit ground at
@@ -398,6 +423,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // the shallows, each trailing lace, and a foamy edge to the swash.
     let coast = liquid_coast_foam(in.world_xy, t);
     whitecap = max(whitecap, coast.x);
+    // Foam the swash carries up the beach covers its sheet outright.
+    if coast.z > 0.0 {
+        let fine = liquid_noise(in.world_xy * 9.0) * 0.5 + liquid_noise(in.world_xy * 23.0) * 0.5;
+        let albedo = liquid.foam.rgb * (0.82 + 0.18 * fine);
+        colour = mix(colour, liquid_matte(in.world_rel, n, v, albedo, 1.0), coast.z * 0.95);
+    }
     let band = max(max(max(shore * (1.0 - coast.y), white), ripple.track * liquid.relief.z), whitecap);
     if band > 0.0 {
         // Where the flow is smooth the foam rides it; where it turns sharply
@@ -434,7 +465,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     // Fade in from the shore, so the surface meets the bank without a line.
     // The swash's foamy edge shows however thin the sheet under it is.
-    let edge = max(smoothstep(0.0, max(shore_softness, 1.0e-4), depth), 0.9 * coast.x);
+    let edge = max(smoothstep(0.0, max(shore_softness, 1.0e-4), depth), 0.9 * max(coast.x, coast.z));
     colour = mix(scene_colour_at(pixel), colour, edge);
     return vec4<f32>(colour, 1.0);
 }
