@@ -1,7 +1,7 @@
 //! Ocean: the open sea south of the land, from a spectrum the wind sets, out
-//! to the horizon, breaking on the beach along the coast. Buoys ride it
-//! through the item's queries, so they sit on the waves that are drawn, and a
-//! moored ship floats on the push the sea puts on its hull.
+//! to the horizon, breaking on the beach along the coast. Moored buoys and a
+//! moored ship float on the push the sea puts on them, so they ride the waves
+//! that are drawn.
 
 use std::sync::Arc;
 
@@ -9,12 +9,14 @@ use eframe::egui;
 use glam::{DVec2, DVec3, Mat4, Quat, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{Colour, FrameData, Material, NodeId, primitives};
+use viewport_lib_liquid::Hull;
 use viewport_lib_liquid::{
     HeightField, LiquidItem, LiquidKind, Ocean as Sea, OceanField, OceanSpectrum, WaveSet,
 };
 
 use super::look_ui;
 use crate::model::Model;
+use crate::moored::Moored;
 use crate::ship::Ship;
 use crate::stage::{self, BEACH_FOOT, OCEAN_CENTRE, OCEAN_LEVEL};
 
@@ -31,6 +33,16 @@ const BUOYS: [[f32; 2]; 5] = [
 /// points, in radians from +X.
 const SHIP_AT: [f32; 2] = [-4.0, -22.0];
 const SHIP_HEADING: f32 = 0.25;
+
+/// The buoys: a float the shape of a can, with a weight in its foot so it
+/// stands upright, a third of it under water.
+const BUOY_RADIUS: f32 = 0.6;
+const BUOY_HEIGHT: f32 = 1.2;
+const BUOY_DENSITY: f32 = 333.0;
+/// How far above its foot a buoy's weight puts its centre of mass.
+const BUOY_WEIGHT: f32 = 0.15;
+/// How long a buoy takes to swing back over its mooring, in seconds.
+const BUOY_SWAY: f32 = 8.0;
 
 const SEED: u64 = 17;
 
@@ -65,13 +77,13 @@ pub struct Ocean {
     pub kind: LiquidKind,
     /// The wind's direction, in degrees from +X.
     pub heading: f32,
-    buoys: Vec<NodeId>,
+    buoys: Vec<(Moored, NodeId)>,
     /// The ground under the sea along the south shore.
     bed: Arc<HeightField>,
     /// `None` when its asset could not be read.
     ship: Option<Ship>,
-    /// The scene time the ship was last stepped to.
-    ship_time: Option<f32>,
+    /// The scene time the buoys and the ship were last stepped to.
+    stepped_to: Option<f32>,
 }
 
 impl Ocean {
@@ -97,9 +109,31 @@ impl Ocean {
             .upload_material(Material::pbr(Colour::srgb_rgb(0.85, 0.3, 0.08), 0.0, 0.5))
             .expect("buoy material");
         let scene = instance.scene_mut();
+        // The can's middle sits above its centre of mass by this much.
+        let lift = 0.5 * BUOY_HEIGHT - BUOY_WEIGHT;
         let buoys = BUOYS
             .iter()
-            .map(|_| scene.add(Some(float), Mat4::IDENTITY, paint))
+            .map(|at| {
+                let points = Hull::cylinder(BUOY_RADIUS, BUOY_HEIGHT, 4, 6)
+                    .points()
+                    .iter()
+                    .map(|p| viewport_lib_liquid::HullPoint {
+                        offset: p.offset + Vec3::Z * lift,
+                        ..*p
+                    })
+                    .collect();
+                let hull = Hull::new(points);
+                let mass = BUOY_DENSITY * hull.volume();
+                let (r, h) = (BUOY_RADIUS, BUOY_HEIGHT);
+                let across = mass * ((3.0 * r * r + h * h) / 12.0 + lift * lift);
+                let inertia = Vec3::new(across, across, 0.5 * mass * r * r);
+                // At rest a third of the can is under water.
+                let foot = OCEAN_LEVEL - BUOY_HEIGHT / 3.0;
+                let xy = Vec2::from(OCEAN_CENTRE) + Vec2::from(*at);
+                let anchor = DVec3::new(xy.x as f64, xy.y as f64, (foot + BUOY_WEIGHT) as f64);
+                let body = Moored::new(hull, mass, inertia, anchor, Quat::IDENTITY, BUOY_SWAY);
+                (body, scene.add(Some(float), Mat4::IDENTITY, paint))
+            })
             .collect();
         let spectrum = OceanSpectrum {
             wind_speed: 11.0,
@@ -117,13 +151,13 @@ impl Ocean {
             heading: 0.0,
             buoys,
             ship,
-            ship_time: None,
+            stepped_to: None,
         }
     }
 
     pub fn set_visible(&self, instance: &mut ViewportInstance, visible: bool) {
         let scene = instance.scene_mut();
-        for node in &self.buoys {
+        for (_, node) in &self.buoys {
             scene.set_visible(*node, visible);
         }
         if let Some(ship) = &self.ship {
@@ -146,33 +180,32 @@ impl Ocean {
         }
         self.field = self.sea.at(time);
         let item = self.item(time);
-        let scene = instance.scene_mut();
-        for (node, at) in self.buoys.iter().zip(BUOYS) {
-            let xy = Vec2::from(OCEAN_CENTRE) + Vec2::from(at);
-            let Some(s) = item.surface_at(xy) else {
-                continue;
-            };
-            // Upright with the sea's tilt, a third of it under water.
-            let tilt = Quat::from_rotation_arc(Vec3::Z, s.normal);
-            let model = Mat4::from_rotation_translation(
-                tilt,
-                xy.extend(s.height) + tilt * Vec3::new(0.0, 0.0, 0.2),
-            );
-            scene.set_local_transform(*node, model);
+        // A step back in time is the clock being reset: start again.
+        let dt = match self.stepped_to {
+            Some(last) if time >= last => time - last,
+            _ => {
+                for (body, _) in &mut self.buoys {
+                    body.reset();
+                }
+                if let Some(ship) = &mut self.ship {
+                    ship.reset();
+                }
+                0.0
+            }
+        };
+        self.stepped_to = Some(time);
+        let lift = Mat4::from_translation(Vec3::Z * (0.5 * BUOY_HEIGHT - BUOY_WEIGHT));
+        for (body, node) in &mut self.buoys {
+            if dt > 0.0 {
+                body.step(&item, dt);
+            }
+            let model = body.transform() * lift;
+            instance.scene_mut().set_local_transform(*node, model);
         }
         if let Some(ship) = &mut self.ship {
-            // A step back in time is the clock being reset: start again.
-            let dt = match self.ship_time {
-                Some(last) if time >= last => time - last,
-                _ => {
-                    ship.reset();
-                    0.0
-                }
-            };
             if dt > 0.0 {
                 ship.step(&item, dt);
             }
-            self.ship_time = Some(time);
             ship.place(instance);
         }
     }
@@ -197,7 +230,7 @@ impl Ocean {
 
     pub fn controls(&mut self, ui: &mut egui::Ui) {
         ui.heading("Ocean");
-        ui.label("The open sea, from a spectrum the wind sets, out to the horizon. The wind raises the waves; crests are pulled sharp, and break white where the surface squeezes together. The buoys ride it through the item's queries, and the ship floats on the push the sea puts on its hull, moored so it stays in view.");
+        ui.label("The open sea, from a spectrum the wind sets, out to the horizon. The wind raises the waves; crests are pulled sharp, and break white where the surface squeezes together. The buoys and the ship float on the push the sea puts on them, moored so they stay in view.");
         ui.separator();
         ui.add(egui::Slider::new(&mut self.spectrum.wind_speed, 0.0..=20.0).text("wind m/s"));
         ui.add(egui::Slider::new(&mut self.heading, -180.0..=180.0).text("wind heading"));

@@ -12,6 +12,7 @@ mod clock;
 mod dump;
 mod model;
 mod modes;
+mod moored;
 mod ship;
 mod stage;
 

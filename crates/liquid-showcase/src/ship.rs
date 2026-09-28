@@ -3,14 +3,14 @@
 //!
 //! The ship's buoyancy is a box of hull points the size of its hull below
 //! the deck, with the centre of mass low in it, as ballast keeps a real ship
-//! upright. It is moored: a soft spring holds it near its anchor and its
-//! heading, so it rides the waves without drifting off over a long dump.
+//! upright. It is moored, near its anchor and its heading.
 
-use glam::{DVec3, Mat3, Mat4, Quat, Vec2, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
-use viewport_lib_liquid::{BodyMotion, GRAVITY, Hull, HullPoint, LiquidItem};
+use viewport_lib_liquid::{Hull, HullPoint, LiquidItem};
 
 use crate::model::{Model, Placed};
+use crate::moored::Moored;
 
 /// The Dutch ship's file under `assets/`.
 pub const SHIP: &str = "dutch_ship_medium/dutch_ship_medium_1k.gltf";
@@ -24,26 +24,16 @@ const DENSITY: f32 = 500.0;
 /// high there.
 const BOX_SHARE: Vec2 = Vec2::new(0.8, 0.85);
 
-/// The mooring: how long the ship takes to swing back to its anchor, and to
-/// its heading, in seconds, and how much of each swing is damped.
+/// How long the ship takes to swing back to its anchor, and to its heading,
+/// in seconds.
 const SWAY_PERIOD: f32 = 25.0;
 const YAW_PERIOD: f32 = 30.0;
-const MOORING_DAMPING: f32 = 0.6;
-
-/// Physics steps within a frame.
-const SUBSTEPS: u32 = 4;
 
 pub struct Ship {
     placed: Placed,
     /// From the ship's centre of mass to the model's origin.
     to_model: Mat4,
-    hull: Hull,
-    mass: f32,
-    /// About the ship's own axes.
-    inertia: Vec3,
-    anchor: DVec3,
-    heading: f32,
-    motion: BodyMotion,
+    body: Moored,
 }
 
 impl Ship {
@@ -84,24 +74,25 @@ impl Ship {
         let mass = DENSITY * hull.volume();
         let s = size * size;
         let inertia = Vec3::new(s.y + s.z, s.x + s.z, s.x + s.y) * (mass / 12.0);
-
-        let mut ship = Self {
-            placed: model.add(instance, Mat4::IDENTITY),
-            to_model: Mat4::from_translation(-centre),
+        let body = Moored::new(
             hull,
             mass,
             inertia,
-            anchor: anchor + centre.as_dvec3(),
-            heading,
-            motion: BodyMotion::at(DVec3::ZERO, Quat::IDENTITY),
-        };
-        ship.reset();
-        Some(ship)
+            anchor + centre.as_dvec3(),
+            Quat::from_rotation_z(heading),
+            SWAY_PERIOD,
+        )
+        .with_heading(heading, YAW_PERIOD);
+        Some(Self {
+            placed: model.add(instance, Mat4::IDENTITY),
+            to_model: Mat4::from_translation(-centre),
+            body,
+        })
     }
 
     /// Back at the anchor, level and still.
     pub fn reset(&mut self) {
-        self.motion = BodyMotion::at(self.anchor, Quat::from_rotation_z(self.heading));
+        self.body.reset();
     }
 
     pub fn set_visible(&self, instance: &mut ViewportInstance, visible: bool) {
@@ -110,51 +101,11 @@ impl Ship {
 
     /// Ride `liquid` for `dt` seconds.
     pub fn step(&mut self, liquid: &LiquidItem, dt: f32) {
-        let h = dt / SUBSTEPS as f32;
-        for _ in 0..SUBSTEPS {
-            self.substep(liquid, h);
-        }
-    }
-
-    fn substep(&mut self, liquid: &LiquidItem, dt: f32) {
-        let push = liquid.push_on(&self.hull, &self.motion);
-        let m = &mut self.motion;
-
-        // The mooring pulls sideways only, so the sea alone sets how the ship
-        // heaves, pitches and rolls.
-        let sway = std::f32::consts::TAU / SWAY_PERIOD;
-        let off = (m.position - self.anchor).as_vec3() * Vec3::new(1.0, 1.0, 0.0);
-        let drift = m.velocity * Vec3::new(1.0, 1.0, 0.0);
-        let mooring = -(off * sway * sway + drift * 2.0 * MOORING_DAMPING * sway) * self.mass;
-
-        let r = Mat3::from_quat(m.orientation);
-        let bow = r * Vec3::X;
-        let yaw_off = wrap(bow.y.atan2(bow.x) - self.heading);
-        let yaw = std::f32::consts::TAU / YAW_PERIOD;
-        let yaw_torque =
-            -(yaw_off * yaw * yaw + m.spin.z * 2.0 * MOORING_DAMPING * yaw) * self.inertia.z;
-
-        m.velocity += ((push.force + mooring) / self.mass - Vec3::Z * GRAVITY) * dt;
-        let torque = push.torque + Vec3::Z * yaw_torque;
-        m.spin += r * ((r.transpose() * torque) / self.inertia) * dt;
-        m.position += (m.velocity * dt).as_dvec3();
-        let turn = m.spin * dt;
-        if turn.length_squared() > 0.0 {
-            m.orientation = (Quat::from_scaled_axis(turn) * m.orientation).normalize();
-        }
+        self.body.step(liquid, dt);
     }
 
     pub fn place(&self, instance: &mut ViewportInstance) {
-        let body = Mat4::from_rotation_translation(
-            self.motion.orientation,
-            self.motion.position.as_vec3(),
-        );
-        self.placed.place(instance, body * self.to_model);
+        self.placed
+            .place(instance, self.body.transform() * self.to_model);
     }
-}
-
-/// `a` brought into `-pi..pi`.
-fn wrap(a: f32) -> f32 {
-    use std::f32::consts::{PI, TAU};
-    (a + PI).rem_euclid(TAU) - PI
 }
