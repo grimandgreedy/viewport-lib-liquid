@@ -17,6 +17,7 @@ use viewport_lib_liquid::{
 use super::boat::Boat;
 use super::look_ui;
 use super::wave_ui;
+use crate::model::Model;
 use crate::stage::{self, LAKE_SCALE, WATER_HALF_EXTENT, WATER_LEVEL};
 
 const CELLS: u32 = 384;
@@ -60,7 +61,11 @@ pub fn lake_sim() -> RippleSim {
 }
 
 impl Ripples {
-    pub fn build(instance: &mut ViewportInstance, device: &viewport_lib::gpu::Device) -> Self {
+    pub fn build(
+        instance: &mut ViewportInstance,
+        device: &viewport_lib::gpu::Device,
+        ship: Option<&Model>,
+    ) -> Self {
         let res = instance.resources_mut();
         let ball = res
             .upload_mesh_data(device, &primitives::icosphere(BALL_RADIUS, 3))
@@ -75,7 +80,7 @@ impl Ripples {
             kind: LiquidKind::water(),
             set: wave_ui::still(),
             ball: true,
-            boat: Boat::build(instance, device),
+            boat: Boat::build(instance, ship),
             drops: true,
             ball_node,
             last_time: 0.0,

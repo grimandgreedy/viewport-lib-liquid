@@ -1,46 +1,52 @@
-//! A boat running a loop round the lake, for the modes that need a wake: a
-//! flattened capsule moved along an ellipse, pushing the water aside as three
-//! balls in a row.
+//! A boat running a loop round the lake, for the modes that need a wake: the
+//! ocean's Dutch ship at a small size, moved along an ellipse, pushing the
+//! water aside as three balls in a row.
 
 use glam::{Mat4, Quat, Vec3};
 use viewport_lib::runners::ViewportInstance;
-use viewport_lib::{Colour, Material, NodeId, primitives};
 use viewport_lib_liquid::Disturber;
 
+use crate::model::{Model, Placed};
 use crate::stage::WATER_LEVEL;
 
 /// The loop: an ellipse east of the basin's middle. Its west end, at
-/// `x = -5`, keeps the boat about three metres clear of the pier's end, and
-/// its south side passes the rocks there.
+/// `x = -5`, keeps the ship and its yards about three metres clear of the
+/// pier's end, and its south side passes the rocks there.
 const LOOP: [f32; 2] = [8.0, 6.0];
 const LOOP_CENTRE: Vec3 = Vec3::new(3.0, 0.0, 0.0);
 
-/// The hull's length, bow to stern, and its beam.
+/// The hull's length, bow to stern.
 const HULL_LENGTH: f32 = 5.25;
-const HULL_BEAM: f32 = 1.8;
 
 pub struct Boat {
-    node: NodeId,
+    /// The model and the transform that sets it bow forward along +X, at the
+    /// hull's size, its water line at the origin. `None` when its asset
+    /// could not be read: the wake still runs.
+    hull: Option<(Placed, Mat4)>,
     pub on: bool,
     /// Metres per second along the loop.
     pub speed: f32,
 }
 
 impl Boat {
-    pub fn build(instance: &mut ViewportInstance, device: &viewport_lib::gpu::Device) -> Self {
-        let res = instance.resources_mut();
-        let hull = res
-            .upload_mesh_data(
-                device,
-                &primitives::capsule(HULL_BEAM / 2.0, HULL_LENGTH - HULL_BEAM, 24, 12),
-            )
-            .expect("hull mesh");
-        let paint = res
-            .upload_material(Material::pbr(Colour::srgb_rgb(0.85, 0.82, 0.74), 0.0, 0.6))
-            .expect("hull material");
-        let node = instance.scene_mut().add(Some(hull), Mat4::IDENTITY, paint);
+    /// A boat drawn as `ship`, the Dutch ship; without it the wake still
+    /// runs.
+    pub fn build(instance: &mut ViewportInstance, ship: Option<&Model>) -> Self {
+        let hull = ship.and_then(|model| {
+            // The ship lies along X with its bow towards +X, and its origin
+            // on its water line.
+            let (lo, hi) = model.bounds(|name| name.ends_with("hull"))?;
+            let scale = HULL_LENGTH / (hi.x - lo.x);
+            let fit = Mat4::from_scale(Vec3::splat(scale))
+                * Mat4::from_translation(Vec3::new(
+                    -0.5 * (lo.x + hi.x),
+                    -0.5 * (lo.y + hi.y),
+                    0.0,
+                ));
+            Some((model.add(instance, Mat4::IDENTITY), fit))
+        });
         Self {
-            node,
+            hull,
             on: true,
             speed: 2.4,
         }
@@ -77,20 +83,18 @@ impl Boat {
     }
 
     pub fn set_visible(&self, instance: &mut ViewportInstance, visible: bool) {
-        instance
-            .scene_mut()
-            .set_visible(self.node, visible && self.on);
+        if let Some((placed, _)) = &self.hull {
+            placed.set_visible(instance, visible && self.on);
+        }
     }
 
     /// Move the boat's mesh to where it is at `time`.
     pub fn place(&self, instance: &mut ViewportInstance, time: f32) {
+        let Some((placed, fit)) = &self.hull else {
+            return;
+        };
         let (p, heading, _) = self.at(time);
-        // The capsule lies along Z; turn it onto its side along the heading
-        // and flatten it into a hull.
-        let model = Mat4::from_translation(p + Vec3::Z * 0.05)
-            * Mat4::from_quat(Quat::from_rotation_z(heading))
-            * Mat4::from_scale(Vec3::new(1.0, 1.0, 0.4))
-            * Mat4::from_quat(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2));
-        instance.scene_mut().set_local_transform(self.node, model);
+        let model = Mat4::from_translation(p) * Mat4::from_quat(Quat::from_rotation_z(heading));
+        placed.place(instance, model * *fit);
     }
 }

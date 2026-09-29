@@ -97,12 +97,12 @@ impl Modes {
         instance
             .install_plugin(Liquid, device, queue)
             .expect("liquid plugin");
-        // The Dutch ship the ocean floats.
+        // The Dutch ship, loaded once: the ocean's ship and the lake's boat.
         let ship = Model::load(instance, device, queue, SHIP);
         Self {
             lake: lake::Lake::default(),
-            ripples: ripples::Ripples::build(instance, device),
-            floating: floating::Floating::build(instance, device, queue),
+            ripples: ripples::Ripples::build(instance, device, ship.as_ref()),
+            floating: floating::Floating::build(instance, device, queue, ship.as_ref()),
             ocean: ocean::Ocean::build(instance, device, ship.as_ref()),
         }
     }

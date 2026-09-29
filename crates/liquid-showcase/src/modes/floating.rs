@@ -186,6 +186,7 @@ impl Floating {
         instance: &mut ViewportInstance,
         device: &viewport_lib::gpu::Device,
         queue: &viewport_lib::gpu::Queue,
+        ship: Option<&Model>,
     ) -> Self {
         let res = instance.resources_mut();
         let crate_mesh = res
@@ -245,7 +246,7 @@ impl Floating {
             field: None,
             kind: LiquidKind::water(),
             set: wave_ui::calm(),
-            boat: Boat::build(instance, device),
+            boat: Boat::build(instance, ship),
             bodies,
             dropped: 0,
             crate_mesh,
