@@ -1,0 +1,15 @@
+[package]
+name = "liquid-minimal"
+description = "The smallest host of a liquid: a pool with waves and a crate floating on it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+viewport-lib-liquid = { workspace = true, default-features = false, features = ["gpu", "wgpu27"] }
+# The egui 0.33 event adapter pairs with eframe 0.33 and the wgpu 27 leg.
+viewport-lib = { workspace = true, features = ["wgpu27", "egui-adapter"] }
+glam.workspace = true
+eframe = { version = "=0.33.3", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }

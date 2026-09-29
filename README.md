@@ -18,6 +18,7 @@ It does not simulate fluids: solvers belong in a physics engine, and their outpu
 ```bash
 cargo build --release
 cargo test --release
+cargo run --release -p liquid-minimal
 cargo run --release -p liquid-showcase
 ```
 
