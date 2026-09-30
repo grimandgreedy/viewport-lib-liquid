@@ -1,8 +1,6 @@
 # viewport-lib-liquid
 
-Bodies of liquid for [viewport-lib](../../viewport-lib), drawn as a surface over a volume. A body knows its surface (waves, ripples, flow), how it looks (refraction, absorption with depth, reflections, foam), and how deep any point is below it, so floating objects use the same surface that is on screen.
-
-Today the crate draws lakes and pools moved by their waves, ripples and wakes over them, height fields the host writes, and the open sea out to the horizon, breaking on a beach. The scene behind is seen through the surface, bent and fading with depth, the scene and the sky are reflected in it, and it meets the shore with foam and a soft edge. It answers depth and buoyancy queries against the same surface on the CPU.
+Bodies of liquid for [viewport-lib](../../viewport-lib): lakes, pools and the open sea, drawn as a surface over a volume. A body knows its surface (waves, ripples, flow), how it looks (refraction, absorption with depth, reflections, foam), and how deep any point is below it, so floating objects use the same surface that is on screen.
 
 ```rust
 instance.install_plugin(Liquid, &device, &queue)?;
@@ -11,7 +9,22 @@ let item = LiquidItem::patch(centre, half_extent, waves).at_time(t);
 frame.scene.items_mut::<LiquidItem>().push(item);
 ```
 
-It does not simulate fluids: solvers belong in a physics engine, and their output comes in as a height field. It does not draw the underwater view (fog and tint under the surface), which is a scatter volume's job, and it does not apply physics forces, which is the host's or its physics engine's.
+## What it draws
+
+- Surfaces: a `Patch` (a lake or pool, moved by its waves), a `HeightField` the host writes (a tide, a solver's output), or the open sea from an `Ocean`: a wind-driven spectrum worked out by FFT in three cascades, drawn on rings about the eye out to the horizon, with crests pulled sharp and whitecaps where they break. Given the ground under it (`LiquidItem::with_bed`), a sea's waves break as they come into the shallows, in sections with white water on their faces, and run up the beach as a thin swash that drains back.
+- The look of the liquid, as parameters (`LiquidLook`) and how it moves (`Dynamics`). The scene behind is seen through the surface, bent and fading with depth; the scene and the sky are reflected in it; it meets the shore with foam and a soft edge; fast water turns white.
+- Sheltered water lies still: `LiquidItem::with_wind(0.0)` stops the drifting ripples.
+- Ripples and wakes from a `RippleSim` the host steps with whatever moves through the water.
+- Queries on the CPU against the drawn surface: `surface_at`, `depth_at`, `flow_at`, and `push_on` for the force and turn the liquid puts on a floating `Hull`.
+
+Surfaces draw on the HDR path. A multisampled scene is not supported, and is reported.
+
+## What it does not do
+
+- Simulate fluids: solvers belong in a physics engine, and their output comes in as a height field.
+- Apply physics forces: the host or its physics engine does.
+- The haze and tint of the water around an eye under the surface, which is a scatter volume's job.
+- Rain falling, wet surfaces and puddles, which belong to viewport-lib-weather.
 
 ## Building
 
@@ -22,6 +35,10 @@ cargo run --release -p liquid-minimal
 cargo run --release -p liquid-showcase
 ```
 
-`cargo run --release -p liquid-showcase -- --dump lake` saves the Lake mode's frames as PNG files instead of opening a window; `--help` lists the options and the modes.
+`liquid-minimal` is the smallest host: one file that installs the liquid, submits a pool of water each frame and floats a crate on it with `push_on`. Start there.
+
+Features: `gpu` (the item type and its shaders, on by default; off, the crate holds only the data types and the CPU queries), and `wgpu27` (match viewport-lib's).
+
+The showcase has a mode per feature: lake, ripples, floating and ocean. `cargo run --release -p liquid-showcase -- --dump lake` saves a mode's frames as PNG files instead of opening a window; `--help` lists the options, the views and the modes.
 
 The workspace reaches viewport-lib by path, from `../../viewport-lib`.
