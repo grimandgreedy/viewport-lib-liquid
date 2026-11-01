@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use viewport_lib::runners::ViewportInstance;
-use viewport_lib::{FrameTime, InputOwnership, ViewportContext, gpu};
+use viewport_lib::{FrameTime, InputOwnership, PipelineMode, ViewportContext, gpu};
 
 use crate::clock::{Clock, STEP};
 use crate::modes::{ModeId, Modes};
@@ -28,6 +28,8 @@ pub struct DumpOptions {
     pub sweep: f32,
     /// `key=value` settings applied to the mode before the first frame.
     pub options: Vec<(String, String)>,
+    /// Draw on the LDR path: straight to the output, with no post chain.
+    pub direct: bool,
 }
 
 pub fn run(opts: &DumpOptions) -> Result<(), String> {
@@ -83,6 +85,9 @@ impl<'a> DumpScene<'a> {
         let (device, queue) = device()?;
         let mut instance = ViewportInstance::new(&device, FORMAT);
         stage::build(&mut instance, &device, &queue);
+        if opts.direct {
+            instance.effects_mut().display.mode = PipelineMode::Direct;
+        }
         let mut modes = Modes::build(&mut instance, &device, &queue);
         modes.activate(&mut instance, opts.mode);
         for (key, value) in &opts.options {

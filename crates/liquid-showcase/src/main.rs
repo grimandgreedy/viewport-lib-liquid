@@ -32,6 +32,7 @@ With no arguments, opens the showcase window.
   --view <name>    camera framing: home, shore, wade, ripples, ripples-ball, close, ocean, ocean-low, ocean-high, coast, coast-low, coast-high, walk-lake or walk-lake-sun (default: the mode's own)
   --sweep <rad>    how far the camera turns each second (default 0.15)
   --set <k>=<v>    a mode setting, such as preset=choppy or boat=off; repeatable
+  --direct         draw on the LDR path, with no HDR pipeline
 ";
 
 fn main() {
@@ -71,6 +72,7 @@ fn parse(args: &[String]) -> Result<dump::DumpOptions, String> {
     let mut view = None;
     let mut sweep = 0.15;
     let mut options = Vec::new();
+    let mut direct = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = || {
@@ -98,6 +100,7 @@ fn parse(args: &[String]) -> Result<dump::DumpOptions, String> {
                 let name = value()?;
                 view = Some(stage::View::from_name(&name).ok_or(format!("no view called {name}"))?);
             }
+            "--direct" => direct = true,
             "--sweep" => sweep = value()?.parse().map_err(|_| "--sweep takes a number")?,
             "--set" => {
                 let v = value()?;
@@ -116,5 +119,6 @@ fn parse(args: &[String]) -> Result<dump::DumpOptions, String> {
         view: view.unwrap_or(mode.view()),
         sweep,
         options,
+        direct,
     })
 }

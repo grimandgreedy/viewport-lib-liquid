@@ -7,7 +7,7 @@
 //! surface into the scene depth, so what draws after it sorts against it.
 
 use viewport_lib::gpu;
-use viewport_lib::plugin_api::{PluginResources, builders, depth, shared_wgsl};
+use viewport_lib::plugin_api::{OpaqueTargetDesc, PluginResources, builders, depth, shared_wgsl};
 
 use super::field_map::FieldMap;
 use super::grid::FlowVertex;
@@ -44,6 +44,12 @@ pub(crate) fn shader_source() -> String {
     .join("\n")
 }
 
+/// The colour and depth pipelines for one path's targets.
+pub(crate) struct Passes {
+    pub colour: gpu::RenderPipeline,
+    pub depth: gpu::RenderPipeline,
+}
+
 /// The maps one item is drawn with: its ripples, its height field or sea,
 /// and the ground under a sea.
 pub(crate) struct ItemMaps<'a> {
@@ -60,8 +66,9 @@ impl ItemMaps<'_> {
 }
 
 pub(crate) struct LiquidGpu {
-    pub colour: gpu::RenderPipeline,
-    pub depth: gpu::RenderPipeline,
+    hdr: Passes,
+    /// For the LDR path, when its targets differ from the HDR path's.
+    ldr: Option<Passes>,
     /// Group 1: one item's `LiquidUniform` and its ripple map.
     item_layout: gpu::BindGroupLayout,
     /// Group 2: the scene colour copy and the scene depth.
@@ -119,6 +126,14 @@ fn two_sided() -> gpu::PrimitiveState {
 }
 
 impl LiquidGpu {
+    /// The pipelines for the HDR path, or the LDR path's.
+    pub fn passes(&self, hdr: bool) -> &Passes {
+        match (&self.ldr, hdr) {
+            (Some(ldr), false) => ldr,
+            _ => &self.hdr,
+        }
+    }
+
     pub fn new(device: &gpu::Device, resources: &dyn PluginResources) -> Self {
         let fragment = gpu::ShaderStages::FRAGMENT;
         let item_layout = device.create_bind_group_layout(&gpu::BindGroupLayoutDescriptor {
@@ -161,74 +176,82 @@ impl LiquidGpu {
             ],
         });
         let shader = resources.lazy_module(device, "liquid_shader", &shader_source());
-        let target = resources.opaque_target_desc();
-        let vertex = [vertex_layout()];
-
         let colour_layout = builders::pipeline_layout(
             device,
             "liquid_colour_layout",
             &[resources.group0_layout(), &item_layout, &scene_layout],
         );
-        let colour = builders::render_pipeline(
-            device,
-            builders::RenderPipelineDesc {
-                label: "liquid_colour",
-                layout: &colour_layout,
-                vertex_module: shader.get(),
-                vertex_entry: "vs_main",
-                vertex_buffers: &vertex,
-                fragment: Some(gpu::FragmentState {
-                    module: shader.get(),
-                    entry_point: Some("fs_main"),
-                    targets: &[Some(gpu::ColorTargetState {
-                        format: target.color_format,
-                        blend: None,
-                        write_mask: gpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: two_sided(),
-                depth_stencil: Some(builders::depth_stencil(
-                    LIQUID_DEPTH_FORMAT,
-                    true,
-                    depth::DEPTH_COMPARE,
-                )),
-                multisample: gpu::MultisampleState::default(),
-                cache: None,
-            },
-        );
-
         let depth_layout = builders::pipeline_layout(
             device,
             "liquid_depth_layout",
             &[resources.group0_layout(), &item_layout],
         );
-        let depth = builders::render_pipeline(
-            device,
-            builders::RenderPipelineDesc {
-                label: "liquid_depth",
-                layout: &depth_layout,
-                vertex_module: shader.get(),
-                vertex_entry: "vs_main",
-                vertex_buffers: &vertex,
-                fragment: None,
-                primitive: two_sided(),
-                depth_stencil: Some(builders::depth_stencil(
-                    target.depth_format,
-                    true,
-                    depth::DEPTH_COMPARE,
-                )),
-                multisample: gpu::MultisampleState {
-                    count: target.sample_count,
-                    ..Default::default()
+        let build = |target: OpaqueTargetDesc, label: &str| {
+            let vertex = [vertex_layout()];
+            let colour = builders::render_pipeline(
+                device,
+                builders::RenderPipelineDesc {
+                    label,
+                    layout: &colour_layout,
+                    vertex_module: shader.get(),
+                    vertex_entry: "vs_main",
+                    vertex_buffers: &vertex,
+                    fragment: Some(gpu::FragmentState {
+                        module: shader.get(),
+                        entry_point: Some("fs_main"),
+                        targets: &[Some(gpu::ColorTargetState {
+                            format: target.color_format,
+                            blend: None,
+                            write_mask: gpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: Default::default(),
+                    }),
+                    primitive: two_sided(),
+                    depth_stencil: Some(builders::depth_stencil(
+                        LIQUID_DEPTH_FORMAT,
+                        true,
+                        depth::DEPTH_COMPARE,
+                    )),
+                    multisample: gpu::MultisampleState::default(),
+                    cache: None,
                 },
-                cache: None,
-            },
-        );
+            );
+            let depth = builders::render_pipeline(
+                device,
+                builders::RenderPipelineDesc {
+                    label: "liquid_depth",
+                    layout: &depth_layout,
+                    vertex_module: shader.get(),
+                    vertex_entry: "vs_main",
+                    vertex_buffers: &vertex,
+                    fragment: None,
+                    primitive: two_sided(),
+                    depth_stencil: Some(builders::depth_stencil(
+                        target.depth_format,
+                        true,
+                        depth::DEPTH_COMPARE,
+                    )),
+                    multisample: gpu::MultisampleState {
+                        count: target.sample_count,
+                        ..Default::default()
+                    },
+                    cache: None,
+                },
+            );
+            Passes { colour, depth }
+        };
+        let hdr = resources.opaque_target_desc();
+        let ldr = resources.ldr_opaque_target_desc();
+        let same = (ldr.color_format, ldr.depth_format, ldr.sample_count)
+            == (hdr.color_format, hdr.depth_format, hdr.sample_count);
+        let hdr_passes = build(hdr, "liquid_colour");
+        // The LDR path draws into the output format, which is usually not
+        // the HDR one; built up front, as it is small.
+        let ldr_passes = (!same).then(|| build(ldr, "liquid_colour_ldr"));
 
         Self {
-            colour,
-            depth,
+            hdr: hdr_passes,
+            ldr: ldr_passes,
             item_layout,
             scene_layout,
             colour_sampler: builders::clamp_linear_sampler(device, "liquid_scene_colour_sampler"),

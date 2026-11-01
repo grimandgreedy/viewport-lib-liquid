@@ -77,7 +77,9 @@ struct Draw {
 /// Surfaces draw after the opaque scene and before anything see-through: the
 /// scene is copied, the surface shaded over it looking through the copy, and
 /// its depth then written, so spray and other see-through effects sort
-/// against it. Surfaces draw on the HDR path only.
+/// against it. The LDR path has no scope before the see-through content, so
+/// there surfaces draw after it, over whatever see-through content is in
+/// front of them.
 #[derive(Default)]
 pub struct LiquidPlugin {
     gpu: Option<LiquidGpu>,
@@ -141,7 +143,7 @@ impl LiquidPlugin {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&gpu.colour);
+        pass.set_pipeline(&gpu.passes(ctx.is_hdr_pass()).colour);
         pass.set_bind_group(0, ctx.camera_bind_group, &[]);
         pass.set_bind_group(2, &scene, &[]);
         self.draw_all(&mut pass);
@@ -167,7 +169,7 @@ impl LiquidPlugin {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&gpu.depth);
+        pass.set_pipeline(&gpu.passes(ctx.is_hdr_pass()).depth);
         pass.set_bind_group(0, ctx.camera_bind_group, &[]);
         self.draw_all(&mut pass);
     }
@@ -290,8 +292,23 @@ impl ItemTypePlugin for LiquidPlugin {
 
     fn encoder_scopes(&self) -> &[EncoderScope] {
         // After the opaque scene and before the depth-read and transparent
-        // passes, where soft and see-through particles draw.
-        &[EncoderScope::OnOpaqueSurfaces]
+        // passes, where soft and see-through particles draw. The LDR path has
+        // only the scope after the transparent content, so there the surface
+        // draws over whatever see-through content is in front of it.
+        &[
+            EncoderScope::OnOpaqueSurfaces,
+            EncoderScope::AfterTransparent,
+        ]
+    }
+
+    fn encodes_ldr(&self) -> bool {
+        true
+    }
+
+    fn encode_reads_depth(&self, scope: EncoderScope) -> bool {
+        // The LDR path's scope reads the depth too, but never while the
+        // scene depth is attached: the colour pass has a depth of its own.
+        scope == EncoderScope::OnOpaqueSurfaces
     }
 
     fn encode(
@@ -303,6 +320,16 @@ impl ItemTypePlugin for LiquidPlugin {
         // `prepare` is skipped on a frame with no items, so an empty frame is
         // told apart here rather than by the draw list it left behind.
         if items.of::<LiquidItem>().is_empty() || self.draws.is_empty() {
+            return;
+        }
+        // One scope per path: the first on the HDR path, the only one on the
+        // LDR path.
+        let scope = if ctx.is_hdr_pass() {
+            EncoderScope::OnOpaqueSurfaces
+        } else {
+            EncoderScope::AfterTransparent
+        };
+        if ctx.scope != scope {
             return;
         }
         let Some(gpu) = &self.gpu else { return };

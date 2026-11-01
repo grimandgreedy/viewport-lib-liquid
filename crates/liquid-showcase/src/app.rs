@@ -7,7 +7,7 @@ use viewport_lib::input::adapters::{AdapterCtx, egui as vpl_egui};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{
     Action, ActionFrame, FirstPersonCameraController, FrameTime, OffscreenViewportTarget,
-    ViewportContext, wish_xy_from_actions,
+    PipelineMode, ViewportContext, wish_xy_from_actions,
 };
 
 use crate::clock::{Clock, STEP};
@@ -206,6 +206,19 @@ impl eframe::App for App {
                             }
                         });
                     });
+                let display = &mut self.instance.effects_mut().display;
+                let mut direct = !display.is_hdr();
+                if ui
+                    .checkbox(&mut direct, "LDR (no HDR pipeline)")
+                    .on_hover_text("Draw straight to the output with no post chain, as the lower tiers do.")
+                    .changed()
+                {
+                    display.mode = if direct {
+                        PipelineMode::Direct
+                    } else {
+                        PipelineMode::Hdr
+                    };
+                }
                 ui.label(format!(
                     "t = {:.2} s (step {})",
                     self.clock.time,
