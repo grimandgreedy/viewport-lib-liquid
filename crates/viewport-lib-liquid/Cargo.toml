@@ -24,3 +24,6 @@ default = ["gpu", "wgpu27"]
 gpu = ["dep:viewport-lib", "dep:half"]
 # The wgpu version, matching viewport-lib's leg. Enable it with `gpu`.
 wgpu27 = ["dep:wgpu", "viewport-lib?/wgpu27"]
+
+[dev-dependencies]
+pollster = "0.4"
