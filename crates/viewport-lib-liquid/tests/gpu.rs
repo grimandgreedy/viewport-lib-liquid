@@ -1,14 +1,21 @@
-//! The liquid item drawn on a real device: it draws on both render paths, and
-//! a frame is the same picture from run to run.
+//! The liquid item drawn on a real device: it draws on both render paths,
+//! the surface drawn is the surface the CPU queries answer for, and a frame
+//! is the same picture from run to run.
 //!
 //! Each test skips when there is no GPU adapter.
 
 #![cfg(all(feature = "gpu", feature = "wgpu27"))]
 
+use std::sync::Arc;
+
 use glam::{DVec2, DVec3, Vec2, Vec3};
 use viewport_lib::runners::ViewportInstance;
-use viewport_lib::{Camera, FrameTime, InputOwnership, PipelineMode, ViewportContext, gpu};
-use viewport_lib_liquid::{Liquid, LiquidItem, LiquidLook, Patch, Wave, WaveSet, glow};
+use viewport_lib::{
+    Camera, FrameTime, InputOwnership, PipelineMode, Projection, ViewportContext, gpu,
+};
+use viewport_lib_liquid::{
+    HeightField, Liquid, LiquidItem, LiquidLook, Patch, Wave, WaveSet, glow,
+};
 
 const SIZE: u32 = 128;
 const FORMAT: gpu::TextureFormat = gpu::TextureFormat::Rgba8UnormSrgb;
@@ -208,6 +215,80 @@ fn a_surface_draws_on_both_paths() {
             "direct {direct}: the surface does not show"
         );
     }
+}
+
+/// How far the surface `item` draws is from the one it answers queries for,
+/// at worst. The surface must lie along X, the same at every Y, over Y from
+/// -3 to 3. It is seen from the side with no foreshortening, looking a little
+/// down so the sky behind it is below it: the top of the surface in each
+/// column of pixels is the far edge, at the surface's height there.
+fn drawn_against_queried(scene: &mut Scene, item: &LiquidItem) -> f32 {
+    let (height, down, far_edge) = (6.0, 0.15f32, 3.0);
+    let camera = Camera::look_at(
+        DVec3::new(0.0, -20.0 * down.cos() as f64, 20.0 * down.sin() as f64),
+        DVec3::ZERO,
+        Vec3::Z,
+    )
+    .with_projection(Projection::Orthographic {
+        height,
+        near: None,
+        far: None,
+    });
+    let empty = scene.draw(&camera, false, &[]);
+    let drawn = scene.draw(&camera, false, std::slice::from_ref(item));
+    let metres_per_pixel = height / SIZE as f32;
+    let mut worst = 0.0f32;
+    for x in (4..SIZE - 4).step_by(4) {
+        let top = (0..SIZE)
+            .find(|&y| differs(pixel(&empty, x, y), pixel(&drawn, x, y), 30))
+            .expect("the surface in every column");
+        // The top edge of the first pixel the surface covers, up the screen
+        // from the middle, and the height that puts the far edge there.
+        let up = height / 2.0 - top as f32 * metres_per_pixel;
+        let drawn_z = (up - far_edge * down.sin()) / down.cos();
+        let world_x = (x as f32 + 0.5 - SIZE as f32 / 2.0) * metres_per_pixel;
+        let queried = item
+            .surface_at(Vec2::new(world_x, far_edge))
+            .expect("over the surface")
+            .height;
+        worst = worst.max((drawn_z - queried).abs());
+    }
+    // In pixels, as heights.
+    worst * down.cos() / metres_per_pixel
+}
+
+#[test]
+fn the_waves_drawn_are_the_ones_queried() {
+    let Some(mut scene) = Scene::new() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let waves = WaveSet::new(0.0).with_wave(Wave::new(Vec2::X, 4.0, 0.4, 0.0));
+    let pixels = drawn_against_queried(&mut scene, &glowing(waves));
+    assert!(pixels < 2.5, "the drawn waves are {pixels} pixels off");
+}
+
+#[test]
+fn the_field_drawn_is_the_one_queried() {
+    let Some(mut scene) = Scene::new() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    // Rising and falling along X, a little sharper than a sine.
+    let (cols, rows, cell) = (65, 25, 0.25);
+    let heights = (0..rows)
+        .flat_map(|_| {
+            (0..cols).map(move |x| {
+                let a = std::f32::consts::TAU * x as f32 * cell / 3.0;
+                0.35 * a.sin() + 0.1 * (2.0 * a).cos()
+            })
+        })
+        .collect();
+    let field = HeightField::new(DVec2::new(-8.0, -3.0), cell, cols, rows, heights);
+    let mut item = glowing(WaveSet::new(0.0));
+    item.surface = Arc::new(field).into();
+    let pixels = drawn_against_queried(&mut scene, &item);
+    assert!(pixels < 2.5, "the drawn field is {pixels} pixels off");
 }
 
 #[test]
