@@ -136,6 +136,7 @@ fn device() -> Result<(gpu::Device, gpu::Queue), String> {
     .map_err(|e| format!("no GPU adapter: {e}"))?;
     pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
         label: Some("liquid-showcase-dump"),
+        required_features: viewport_lib::ViewportRenderer::recommended_device_features(&adapter),
         required_limits: viewport_lib::ViewportRenderer::recommended_device_limits(&adapter),
         ..Default::default()
     }))

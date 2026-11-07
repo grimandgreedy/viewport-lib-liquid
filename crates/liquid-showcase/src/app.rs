@@ -1,13 +1,15 @@
 //! The windowed showcase: a mode bar along the top, the clock and the active
 //! mode's controls on the left, and the viewport in the middle.
 
-use eframe::{egui, wgpu};
+use std::sync::Arc;
+
+use eframe::{egui, egui_wgpu, wgpu};
 use glam::DVec3;
 use viewport_lib::input::adapters::{AdapterCtx, egui as vpl_egui};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{
     Action, ActionFrame, FirstPersonCameraController, FrameTime, OffscreenViewportTarget,
-    PipelineMode, ViewportContext, wish_xy_from_actions,
+    PipelineMode, ViewportContext, ViewportRenderer, wish_xy_from_actions,
 };
 
 use crate::clock::{Clock, STEP};
@@ -19,6 +21,20 @@ pub fn run() -> eframe::Result {
         "viewport-lib-liquid: showcase",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default().with_inner_size([1360.0, 820.0]),
+            wgpu_options: egui_wgpu::WgpuConfiguration {
+                // The features and limits viewport-lib can use, as the dump asks
+                // for, so the window and the saved frames draw the same.
+                wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
+                    device_descriptor: Arc::new(|adapter| wgpu::DeviceDescriptor {
+                        label: Some("liquid-showcase"),
+                        required_features: ViewportRenderer::recommended_device_features(adapter),
+                        required_limits: ViewportRenderer::recommended_device_limits(adapter),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
             ..Default::default()
         },
         Box::new(|cc| {

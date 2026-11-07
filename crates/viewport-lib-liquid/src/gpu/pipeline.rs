@@ -118,9 +118,14 @@ fn vertex_layout() -> gpu::VertexBufferLayout<'static> {
 }
 
 /// Both sides: the camera can look up at the surface from below it.
-fn two_sided() -> gpu::PrimitiveState {
+/// Both faces drawn, as a surface is seen from above and below. Where the
+/// device can, the surface is not clipped at the near plane but flattened
+/// onto it, so an eye right at the surface still sees the water in front of
+/// it rather than a gap down to what is under it.
+fn two_sided(unclipped: bool) -> gpu::PrimitiveState {
     gpu::PrimitiveState {
         cull_mode: None,
+        unclipped_depth: unclipped,
         ..Default::default()
     }
 }
@@ -186,6 +191,7 @@ impl LiquidGpu {
             "liquid_depth_layout",
             &[resources.group0_layout(), &item_layout],
         );
+        let unclipped = resources.capabilities().depth_clip_control;
         let build = |target: OpaqueTargetDesc, label: &str| {
             let vertex = [vertex_layout()];
             let colour = builders::render_pipeline(
@@ -206,7 +212,7 @@ impl LiquidGpu {
                         })],
                         compilation_options: Default::default(),
                     }),
-                    primitive: two_sided(),
+                    primitive: two_sided(unclipped),
                     depth_stencil: Some(builders::depth_stencil(
                         LIQUID_DEPTH_FORMAT,
                         true,
@@ -225,7 +231,7 @@ impl LiquidGpu {
                     vertex_entry: "vs_main",
                     vertex_buffers: &vertex,
                     fragment: None,
-                    primitive: two_sided(),
+                    primitive: two_sided(unclipped),
                     depth_stencil: Some(builders::depth_stencil(
                         target.depth_format,
                         true,

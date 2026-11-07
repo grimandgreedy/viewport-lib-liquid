@@ -38,6 +38,10 @@ fn liquid_behind_scene(p: vec3<f32>, s: vec4<f32>) -> f32 {
     return distance(camera.eye_pos, p) - distance(camera.eye_pos, scene_point(s.xy, d));
 }
 
+// How far the last ray `liquid_scene_reflection` marched went before it
+// found something.
+var<private> liquid_reflected_distance: f32 = 0.0;
+
 // What the scene shows along the ray from `origin` in direction `dir` (rgb),
 // and how far to trust it (a): zero where the ray leaves the screen or finds
 // nothing, fading towards the screen's edges and the end of the range.
@@ -79,6 +83,7 @@ fn liquid_scene_reflection(origin: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
     if s.w == 0.0 {
         return vec4<f32>(0.0);
     }
+    liquid_reflected_distance = far;
     let uv = s.xy / scene_size();
     let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
     let trust = smoothstep(0.0, 0.08, edge)

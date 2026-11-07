@@ -31,6 +31,7 @@ fn device() -> Option<(gpu::Device, gpu::Queue)> {
     .ok()?;
     pollster::block_on(adapter.request_device(&gpu::DeviceDescriptor {
         label: Some("liquid-gpu-test"),
+        required_features: viewport_lib::ViewportRenderer::recommended_device_features(&adapter),
         required_limits: viewport_lib::ViewportRenderer::recommended_device_limits(&adapter),
         ..Default::default()
     }))

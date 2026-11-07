@@ -336,6 +336,11 @@ pub enum View {
     RipplesBall,
     /// A couple of metres from the water, looking down into it.
     Close,
+    /// Under the lake, looking up at the surface.
+    Under,
+    /// Looking across the lake with the eye at the surface, so waves pass
+    /// over and under it.
+    Waterline,
     /// The open sea from a deck ten metres up, looking south away from the
     /// land to the horizon; from just above the water; and from high
     /// over it.
@@ -354,13 +359,15 @@ pub enum View {
 }
 
 impl View {
-    pub const ALL: [View; 14] = [
+    pub const ALL: [View; 16] = [
         View::Home,
         View::Shore,
         View::Wade,
         View::Ripples,
         View::RipplesBall,
         View::Close,
+        View::Under,
+        View::Waterline,
         View::Ocean,
         View::OceanLow,
         View::OceanHigh,
@@ -379,6 +386,8 @@ impl View {
             View::Ripples => "ripples",
             View::RipplesBall => "ripples-ball",
             View::Close => "close",
+            View::Under => "under",
+            View::Waterline => "waterline",
             View::Ocean => "ocean",
             View::OceanLow => "ocean-low",
             View::OceanHigh => "ocean-high",
@@ -413,6 +422,8 @@ impl View {
             View::Ripples => (lake(1.5, 0.5), 11.0 * LAKE_SCALE, 0.5, 0.95),
             View::RipplesBall => (lake(2.5, -1.2), 3.0, 0.5, 1.3),
             View::Close => (lake(0.5, -1.5), 2.0, 0.5, 1.0),
+            View::Under => (Vec3::new(0.0, 0.0, WATER_LEVEL), 2.2, 0.9, 2.1),
+            View::Waterline => (Vec3::new(0.0, 0.0, WATER_LEVEL), 6.0, 0.9, 1.58),
             View::Ocean => (ocean(0.0, OCEAN_LEVEL + 10.0), 30.0, 3.4, 1.45),
             View::OceanLow => (ocean(0.0, OCEAN_LEVEL + 1.5), 12.0, 3.0, 1.52),
             View::OceanHigh => (ocean(0.0, OCEAN_LEVEL), 90.0, 3.4, 0.9),

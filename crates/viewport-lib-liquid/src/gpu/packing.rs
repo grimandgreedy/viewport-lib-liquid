@@ -20,7 +20,8 @@ pub(crate) struct LiquidUniform {
     /// Where the surface's vertices are placed from (a patch's centre at its
     /// rest level), relative to the world origin; w is the time.
     pub centre_rel: [f32; 4],
-    /// The same place in world XY; z is the wave count.
+    /// The same place in world XY; z is the wave count, w one when the eye
+    /// is in the liquid.
     pub centre_abs: [f32; 4],
     /// Scale on vertex XY (a patch's half size); z is the flow speed white
     /// water forms at, w the horizon shade.

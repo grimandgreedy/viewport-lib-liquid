@@ -178,6 +178,53 @@ fn liquid_coast_foam(xy: vec2<f32>, t: f32) -> vec3<f32> {
     return vec3<f32>(breakers, beach, swash);
 }
 
+// The surface seen from under it, facing the eye along `n`. Light from above
+// comes through only inside Snell's window, a cone about straight up; past
+// its rim the surface is a mirror (total internal reflection) showing what is
+// under it on screen, and the lit depths where the screen has nothing, and it
+// turns to the mirror towards the rim. Inside the window the sky is seen
+// along the ray bent out into the air, and anything standing above the
+// surface where it is on screen.
+fn liquid_from_below(
+    world: vec3<f32>,
+    n: vec3<f32>,
+    v: vec3<f32>,
+    roughness: f32,
+    pixel: vec2<f32>,
+    d_behind: f32,
+    behind: vec3<f32>,
+) -> vec3<f32> {
+    // Looking along the depths rather than down into them, more of the light
+    // scattered in them is seen.
+    var deep = 3.0 * liquid_matte(world, vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, 1.0), liquid.scatter.rgb, 1.0)
+        + liquid.emission.rgb * camera.exposure;
+    // What the mirror shows has come up through the liquid from it, and is
+    // dimmed and tinted on the way as anything seen through it is.
+    let mirrored = liquid_scene_reflection(world, reflect(-v, n));
+    let kept = exp(-liquid.absorption.rgb * liquid_reflected_distance);
+    deep = mix(deep, mirrored.rgb * kept + deep * (vec3<f32>(1.0) - kept), mirrored.a);
+    let cos_i = clamp(dot(n, v), 0.0, 1.0);
+    let sin_t = 1.33 * sqrt(1.0 - cos_i * cos_i);
+    if sin_t >= 1.0 {
+        return deep;
+    }
+    let cos_t = sqrt(1.0 - sin_t * sin_t);
+    let f0 = liquid.film.w;
+    let mirror = f0 + (1.0 - f0) * pow(1.0 - cos_t, 5.0);
+    var above = scene_colour_at(pixel);
+    let standing = !viewport_depth_is_background(d_behind) && behind.z > world.z;
+    if lights.ibl_enabled != 0u && !standing {
+        // The environment along the bent ray, looked up as a mirror facing
+        // along it would reflect it; darkened just above the horizon, where a
+        // real sky has banks and hills, as the reflections are.
+        let r = refract(-v, n, 1.33);
+        let r_aa = viewport_specular_aa_roughness(r, max(roughness, 0.04));
+        above = viewport_ibl_ambient(r, r, vec3<f32>(0.0), 0.0, r_aa, vec3<f32>(1.0), 1.0);
+        above *= 1.0 - liquid.half_extent.w * (1.0 - smoothstep(0.0, 0.14, r.z));
+    }
+    return mix(above, deep, mirror);
+}
+
 // How much brighter (or darker) the ripples' caustics make sunlit ground at
 // `seen`, `below` world units under the surface: a net of bright lines where
 // the ripples focus the sunlight, darker between them. Shadowed ground has
@@ -268,10 +315,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
-    // taken from the surface before the waves rather than the triangle's
-    // facing, because the back of a wave seen at a grazing angle is still
-    // the top of the water.
-    let under = dot(to_eye, surface) < 0.0;
+    // whether it is in the liquid, worked out where it stands, rather than
+    // the triangle's facing: the back of a wave seen at a grazing angle, or
+    // a wave far off standing higher than the eye, is still the top of the
+    // water.
+    let under = liquid.centre_abs.w > 0.5;
     if under {
         n = -n;
     }
@@ -309,7 +357,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // How deep the liquid is under this pixel, straight down to what is
     // behind.
     let behind = scene_point(pixel, d_behind);
-    let depth = max(in.world_rel.z - behind.z, 0.0);
+    // From below, what is behind is above the surface: take it as deep, so
+    // there is no shore to fade in from or froth along.
+    let depth = select(max(in.world_rel.z - behind.z, 0.0), 1.0e4, under);
 
     // Refraction: look at the scene through a pixel offset by the surface's
     // tilt as the camera sees it, more where the liquid is deeper and less
@@ -378,6 +428,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let lit_through = liquid_matte(in.world_rel, surface, v, exp(-liquid.absorption.rgb * 1.5) * 0.35, 1.0);
         colour = mix(colour, lit_through + reflected, 0.6 * breaker_face * side_on);
     }
+    if under {
+        colour = liquid_from_below(in.world_rel, n, v, roughness, pixel, d_behind, behind);
+    }
 
     // Patches floating on top hide the liquid, except where a bubble breaks
     // through them or something has moved through lately.
@@ -402,7 +455,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let blotch = mix(0.5, liquid_noise(in.world_xy * (12.0 / cover_scale)), blotch_kept);
         let mottle = (0.88 + 0.24 * liquid_noise(in.world_xy * (4.0 / cover_scale)))
             * (0.88 + 0.24 * blotch) * (0.85 + 0.3 * grain) * pieces.x;
-        let cover_lit = liquid_matte(in.world_rel, n_cover, v, liquid.cover.rgb * mottle, liquid.cover_params.y);
+        var cover_lit = liquid_matte(in.world_rel, n_cover, v, liquid.cover.rgb * mottle, liquid.cover_params.y);
+        if under {
+            // Its underside, in its own shadow.
+            cover_lit *= 0.25;
+        }
         colour = mix(colour, cover_lit, cover);
     }
 

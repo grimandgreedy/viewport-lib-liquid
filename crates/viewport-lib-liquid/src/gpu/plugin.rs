@@ -28,6 +28,14 @@ impl PluginItem for LiquidItem {
     }
 }
 
+/// Whether `eye` is in the liquid: under its surface where it stands. Seen
+/// from in the liquid every surface is its underside, and from out of it the
+/// top, even a wave far off that stands higher than the eye.
+fn eye_under(item: &LiquidItem, eye: DVec3) -> bool {
+    item.surface_at(eye.truncate().as_vec2())
+        .is_some_and(|s| (eye.z as f32) < s.height)
+}
+
 /// The light a glowing liquid casts on what is around it: a soft point light
 /// a little above the middle of its surface, as bright as the glow that shows
 /// between its cover, reaching a few times the body's size. `None` for a
@@ -222,6 +230,7 @@ impl ItemTypePlugin for LiquidPlugin {
             return Vec::new();
         }
         let origin = ctx.world_origin();
+        let eye = ctx.camera.eye_position();
         self.geometry.begin_frame();
         ripples.begin_frame(queue);
         fields.begin_frame(queue);
@@ -267,11 +276,9 @@ impl ItemTypePlugin for LiquidPlugin {
             } else {
                 gpu.bind_maps(device, &mut self.slots[slot], &maps);
             }
-            queue.write_buffer(
-                &self.slots[slot].buffer,
-                0,
-                bytemuck::bytes_of(&pack(item, origin)),
-            );
+            let mut uniform = pack(item, origin);
+            uniform.centre_abs[3] = if eye_under(item, eye) { 1.0 } else { 0.0 };
+            queue.write_buffer(&self.slots[slot].buffer, 0, bytemuck::bytes_of(&uniform));
             self.draws.push(Draw { slot, geometry });
         }
         Vec::new()
@@ -368,6 +375,15 @@ mod tests {
         kind.look.emission = crate::glow(1300.0, 6.0);
         kind.look.cover.coverage = 0.5;
         kind
+    }
+
+    #[test]
+    fn the_eye_is_under_only_below_the_surface_over_the_body() {
+        let item = item(LiquidKind::water());
+        assert!(eye_under(&item, DVec3::new(10.0, -4.0, -0.7)));
+        assert!(!eye_under(&item, DVec3::new(10.0, -4.0, -0.3)));
+        // Beside the body, under its level: not in it.
+        assert!(!eye_under(&item, DVec3::new(20.0, -4.0, -0.7)));
     }
 
     #[test]
