@@ -19,8 +19,9 @@ use eframe::egui;
 use viewport_lib::FrameData;
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib_liquid::Liquid;
+use viewport_lib_plugins::item_types::scatter_volume::ScatterVolumePlugin;
 
-use crate::stage::View;
+use crate::stage::{self, View};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ModeId {
@@ -97,6 +98,11 @@ impl Modes {
         instance
             .install_plugin(Liquid, device, queue)
             .expect("liquid plugin");
+        // The haze under the lake, after the liquid so it hazes the surface.
+        instance
+            .renderer_mut()
+            .with_item_type_plugin(device, Box::new(ScatterVolumePlugin::default()))
+            .expect("scatter volume plugin");
         // The Dutch ship, loaded once: the ocean's ship and the lake's boat.
         let ship = Model::load(instance, device, queue, SHIP);
         Self {
@@ -155,6 +161,7 @@ impl Modes {
             ModeId::Floating => self.floating.submit(frame, time),
             ModeId::Ocean => self.ocean.submit(frame, time),
         }
+        stage::underwater(frame);
     }
 
     /// Apply a `key=value` option from the command line.

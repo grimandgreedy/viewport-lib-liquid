@@ -11,10 +11,11 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use crate::model::{self, Model};
 use viewport_lib::runners::ViewportInstance;
 use viewport_lib::{
-    Camera, Colour, EnvironmentLighting, EnvironmentOptions, LightKind, LightSource,
-    LightingSettings, LookAngles, Material, MeshData, Pose, TextureData, TexturePayload,
-    TextureSlot, primitives,
+    Aabb, Camera, Colour, EnvironmentLighting, EnvironmentOptions, FrameData, LightKind,
+    LightSource, LightingSettings, LookAngles, Material, MeshData, Pose, TextureData,
+    TexturePayload, TextureSlot, primitives,
 };
+use viewport_lib_plugins::item_types::scatter_volume::{ScatterVolume, ScatterVolumeItem};
 
 /// Rest height of the water in the basin.
 pub const WATER_LEVEL: f32 = -0.6;
@@ -93,6 +94,26 @@ fn shore(x: f32, y: f32) -> f32 {
     let lake = 1.0 - smoothstep(11.5 * LAKE_SCALE, 14.0 * LAKE_SCALE, basin_radius(x, y));
     let beach = smoothstep(BEACH_TOP + 6.0, BEACH_TOP - 4.0, y);
     lake.max(beach)
+}
+
+/// Under the lake, the water's own haze and tint: a scatter volume filling
+/// the lake below its surface, drawn while the eye is in it. From above, the
+/// surface's own absorption does that job.
+pub fn underwater(frame: &mut FrameData) {
+    let eye = frame.camera.render_camera.eye_position().as_vec3();
+    let h = WATER_HALF_EXTENT;
+    if eye.z >= WATER_LEVEL || eye.x.abs() > h || eye.y.abs() > h {
+        return;
+    }
+    let lake = Aabb {
+        min: Vec3::new(-h, -h, WATER_LEVEL - 4.0),
+        max: Vec3::new(h, h, WATER_LEVEL),
+    };
+    let haze = ScatterVolume::box_uniform(lake, 0.12, Colour::srgb_rgb(0.12, 0.35, 0.38));
+    frame
+        .scene
+        .items_mut::<ScatterVolumeItem>()
+        .push(ScatterVolumeItem::new(haze));
 }
 
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
