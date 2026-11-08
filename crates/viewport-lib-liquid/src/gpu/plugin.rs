@@ -150,6 +150,8 @@ impl LiquidPlugin {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            #[cfg(feature = "wgpu30")]
+            multiview_mask: None,
         });
         pass.set_pipeline(&gpu.passes(ctx.is_hdr_pass()).colour);
         pass.set_bind_group(0, ctx.camera_bind_group, &[]);
@@ -176,6 +178,8 @@ impl LiquidPlugin {
             }),
             timestamp_writes: None,
             occlusion_query_set: None,
+            #[cfg(feature = "wgpu30")]
+            multiview_mask: None,
         });
         pass.set_pipeline(&gpu.passes(ctx.is_hdr_pass()).depth);
         pass.set_bind_group(0, ctx.camera_bind_group, &[]);
