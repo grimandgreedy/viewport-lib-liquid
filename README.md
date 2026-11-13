@@ -31,14 +31,14 @@ Surfaces draw on the HDR path. A multisampled scene is not supported, and is rep
 ```bash
 cargo build --release
 cargo test --release
-cargo run --release -p liquid-minimal
-cargo run --release -p liquid-showcase
+cargo run --release -p liquid-examples --bin minimal
+cargo run --release -p liquid-examples --bin showcase
 ```
 
-`liquid-minimal` is the smallest host: one file that installs the liquid, submits a pool of water each frame and floats a crate on it with `push_on`. Start there.
+The `minimal` example is the smallest host: one file that installs the liquid, submits a pool of water each frame and floats a crate on it with `push_on`. Start there.
 
 Features: `gpu` (the item type and its shaders, on by default; off, the crate holds only the data types and the CPU queries), and `wgpu27` (match viewport-lib's).
 
-The showcase has a mode per feature: lake, ripples, floating and ocean. `cargo run --release -p liquid-showcase -- --dump lake` saves a mode's frames as PNG files instead of opening a window; `--help` lists the options, the views and the modes.
+The showcase has a mode per feature: lake, ripples, floating and ocean. `cargo run --release -p liquid-examples --bin showcase -- --dump lake` saves a mode's frames as PNG files instead of opening a window; `--help` lists the options, the views and the modes.
 
 The workspace reaches viewport-lib by path, from `../../viewport-lib`.

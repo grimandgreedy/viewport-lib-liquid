@@ -1,11 +1,12 @@
 [package]
-name = "liquid-showcase"
-description = "A window with one mode per liquid use case, and a frame dump for checking each by eye"
+name = "liquid-examples"
+description = "Hosts of a liquid: the smallest one, and a showcase window with one mode per use case and a frame dump for checking each by eye"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+default-run = "showcase"
 
 [dependencies]
 viewport-lib-liquid.workspace = true
@@ -13,10 +14,10 @@ viewport-lib-liquid.workspace = true
 viewport-lib = { workspace = true, features = ["wgpu27", "egui-adapter"] }
 glam.workspace = true
 eframe = { version = "=0.33.3", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
-# The haze under the lake.
+# The haze under the showcase's lake.
 viewport-lib-plugins = { path = "../../../../viewport-lib/crates/viewport-lib-plugins" }
-# The models, ground textures and sky in assets/, from glTF, JPEG, PNG and HDR files.
+# The showcase's models, ground textures and sky in assets/, from glTF, JPEG, PNG and HDR files.
 viewport-lib-io = { version = "0.10", default-features = false, features = ["gltf", "jpeg", "png", "hdr"] }
-# A device for the frame dump, which runs without a window.
+# A device for the showcase's frame dump, which runs without a window.
 pollster = "0.4"
 png = "0.18"

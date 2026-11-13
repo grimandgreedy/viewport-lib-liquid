@@ -1,8 +1,8 @@
 //! The liquid showcase: one mode per use case, in a window or saved as frames.
 //!
 //! ```text
-//! cargo run --release -p liquid-showcase
-//! cargo run --release -p liquid-showcase -- --dump lake
+//! cargo run --release -p liquid-examples --bin showcase
+//! cargo run --release -p liquid-examples --bin showcase -- --dump lake
 //! ```
 //!
 //! Navigation: left or middle drag orbits, right drag pans, scroll zooms.
@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use modes::ModeId;
 
 const USAGE: &str = "\
-usage: liquid-showcase [--dump <mode> [options]]
+usage: showcase [--dump <mode> [options]]
 
 With no arguments, opens the showcase window.
 

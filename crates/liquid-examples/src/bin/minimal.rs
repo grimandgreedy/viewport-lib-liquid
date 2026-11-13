@@ -8,7 +8,7 @@
 //! rides the waves that are drawn.
 //!
 //! ```text
-//! cargo run --release -p liquid-minimal
+//! cargo run --release -p liquid-examples --bin minimal
 //! ```
 //!
 //! Navigation: left or middle drag orbits, right drag pans, scroll zooms.
