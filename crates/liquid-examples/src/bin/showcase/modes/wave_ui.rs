@@ -44,8 +44,9 @@ pub fn swell() -> WaveSet {
         .with_wave(wave(-20.0, 6.0, 0.04, 0.15))
 }
 
-/// Preset buttons, the rest level and one block of sliders per wave.
-pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
+/// The preset buttons, and with `dev` the rest level and every wave's
+/// settings.
+pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet, dev: bool) {
     ui.horizontal_wrapped(|ui| {
         ui.label("Preset:");
         if ui.button("Still").clicked() {
@@ -61,6 +62,9 @@ pub fn editor(ui: &mut egui::Ui, set: &mut WaveSet) {
             *set = swell();
         }
     });
+    if !dev {
+        return;
+    }
     ui.add(egui::Slider::new(&mut set.level, -1.5..=0.2).text("rest level"));
     ui.separator();
 

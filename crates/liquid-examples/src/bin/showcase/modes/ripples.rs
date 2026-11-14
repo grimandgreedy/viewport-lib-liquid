@@ -209,7 +209,7 @@ impl Ripples {
         Ok(())
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui) {
+    pub fn controls(&mut self, ui: &mut egui::Ui, dev: bool) {
         ui.heading("Ripples");
         ui.label("The lake reacting to what moves through it: rings from a bobbing ball, a boat's wake and trail of foam, stones dropping in. Click the water to drop one. Rings reflect off the shore and die away.");
         ui.separator();
@@ -223,9 +223,11 @@ impl Ripples {
         }
         ui.separator();
 
-        look_ui::dynamics_editor(ui, &mut self.kind.dynamics);
-        ui.separator();
+        if dev {
+            look_ui::dynamics_editor(ui, &mut self.kind.dynamics);
+            ui.separator();
+        }
         ui.label("Waves");
-        wave_ui::editor(ui, &mut self.set);
+        wave_ui::editor(ui, &mut self.set, dev);
     }
 }

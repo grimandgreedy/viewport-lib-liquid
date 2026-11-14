@@ -55,6 +55,7 @@ pub fn run() -> eframe::Result {
                 walker: Walker::default(),
                 modes,
                 mode,
+                dev: false,
                 clock: Clock::default(),
                 target: None,
             };
@@ -127,6 +128,8 @@ struct App {
     walker: Walker,
     modes: Modes,
     mode: ModeId,
+    /// Show every editor in the side panel, not just each mode's own controls.
+    dev: bool,
     clock: Clock,
     target: Option<Target>,
 }
@@ -235,6 +238,9 @@ impl eframe::App for App {
                         PipelineMode::Hdr
                     };
                 }
+                ui.checkbox(&mut self.dev, "Dev controls").on_hover_text(
+                    "Show the full look, wave and dynamics editors as well as the mode's own controls.",
+                );
                 ui.label(format!(
                     "t = {:.2} s (step {})",
                     self.clock.time,
@@ -246,7 +252,7 @@ impl eframe::App for App {
                 ));
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    self.modes.controls(self.mode, ui);
+                    self.modes.controls(self.mode, ui, self.dev);
                 });
             });
 

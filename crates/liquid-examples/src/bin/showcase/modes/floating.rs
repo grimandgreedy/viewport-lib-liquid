@@ -371,7 +371,7 @@ impl Floating {
         Ok(())
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui) {
+    pub fn controls(&mut self, ui: &mut egui::Ui, dev: bool) {
         ui.heading("Floating");
         ui.label("Crates, barrels and a raft riding the lake's waves and the boat's wake. Each is pushed by the surface as it is drawn. Click the lake to drop a crate in.");
         ui.separator();
@@ -380,9 +380,11 @@ impl Floating {
         ui.add(egui::Slider::new(&mut self.boat.speed, 0.5..=5.0).text("boat m/s"));
         ui.separator();
 
-        look_ui::dynamics_editor(ui, &mut self.kind.dynamics);
-        ui.separator();
+        if dev {
+            look_ui::dynamics_editor(ui, &mut self.kind.dynamics);
+            ui.separator();
+        }
         ui.label("Waves");
-        wave_ui::editor(ui, &mut self.set);
+        wave_ui::editor(ui, &mut self.set, dev);
     }
 }

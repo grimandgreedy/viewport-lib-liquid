@@ -228,7 +228,7 @@ impl Ocean {
         Ok(())
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui) {
+    pub fn controls(&mut self, ui: &mut egui::Ui, _dev: bool) {
         ui.heading("Ocean");
         ui.label("The open sea, from a spectrum the wind sets, out to the horizon. The wind raises the waves; crests are pulled sharp, and break white where the surface squeezes together. The buoys and the ship float on the push the sea puts on them, moored so they stay in view.");
         ui.separator();

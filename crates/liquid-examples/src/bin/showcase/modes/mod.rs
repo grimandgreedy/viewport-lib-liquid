@@ -174,12 +174,14 @@ impl Modes {
         }
     }
 
-    pub fn controls(&mut self, active: ModeId, ui: &mut egui::Ui) {
+    /// Draw `active`'s controls. `dev` adds the full look, wave and dynamics
+    /// editors to the controls each mode shows by default.
+    pub fn controls(&mut self, active: ModeId, ui: &mut egui::Ui, dev: bool) {
         match active {
-            ModeId::Lake => self.lake.controls(ui),
-            ModeId::Ripples => self.ripples.controls(ui),
-            ModeId::Floating => self.floating.controls(ui),
-            ModeId::Ocean => self.ocean.controls(ui),
+            ModeId::Lake => self.lake.controls(ui, dev),
+            ModeId::Ripples => self.ripples.controls(ui, dev),
+            ModeId::Floating => self.floating.controls(ui, dev),
+            ModeId::Ocean => self.ocean.controls(ui, dev),
         }
     }
 }

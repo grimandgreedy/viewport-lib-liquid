@@ -53,17 +53,20 @@ impl Lake {
         Ok(())
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui) {
+    pub fn controls(&mut self, ui: &mut egui::Ui, dev: bool) {
         ui.heading("Lake");
         ui.label("The basin filled with a liquid item: waves and fine ripples drawn on the GPU, the sky and the scene reflected, the floor seen through the water and fading with depth, foam and a soft edge at the shore.");
+        ui.separator();
+
+        wave_ui::editor(ui, &mut self.set, dev);
+        if !dev {
+            return;
+        }
         ui.separator();
 
         if ui.button("Reset look").clicked() {
             self.look = LiquidLook::WATER;
         }
         look_ui::look_editor(ui, &mut self.look, &mut self.editor);
-        ui.separator();
-
-        wave_ui::editor(ui, &mut self.set);
     }
 }
