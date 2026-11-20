@@ -52,6 +52,12 @@ const DISPLACE: f32 = 0.35;
 /// Seconds a track takes to fade from full to none.
 const TRACK_LIFE: f32 = 6.0;
 
+/// Drops per square world unit per second that a downpour stirs the field
+/// with. Only the largest drops are taken: the field cannot hold the rings
+/// of most, which the surface draws instead.
+const RAIN_DROPS: f32 = 6.0;
+const RAIN_DEPTH: f32 = 0.002;
+
 /// Something moving through the surface this frame: a ball, a hull, a wading
 /// leg. A shape larger than a ball is a few disturbers in a row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,6 +112,8 @@ pub struct RippleSim {
     /// Extra damping per step near the field's edges.
     sponge: Vec<f32>,
     bed: Option<Bed>,
+    /// How hard it is raining on the field, from 0 to 1.
+    rain: f32,
     /// The time the sim has been stepped to, or `None` before the first step.
     time: Option<f32>,
     field: Option<Arc<RippleField>>,
@@ -154,6 +162,7 @@ impl RippleSim {
             shoal: vec![1.0; n * n],
             sponge,
             bed: None,
+            rain: 0.0,
             time: None,
             field: None,
             generation: 0,
@@ -266,8 +275,34 @@ impl RippleSim {
         self.changed();
     }
 
+    /// Set how hard rain is falling on the field, from 0 (none) to 1 (a
+    /// downpour). Each step, drops land at places and times that depend only
+    /// on the step, so a run rains the same everywhere.
+    pub fn set_rain(&mut self, rain: f32) {
+        self.rain = rain.clamp(0.0, 1.0);
+    }
+
+    pub fn rain(&self) -> f32 {
+        self.rain
+    }
+
+    /// The drops that land in the step ending at `at`.
+    fn rain_step(&mut self, at: f32) {
+        let s = self.settings.cell_size;
+        let side = self.n as f32 * s;
+        let expected = RAIN_DROPS * self.rain * side * side * RIPPLE_STEP;
+        let step = (at / RIPPLE_STEP).round() as i64 as u64;
+        let count = (expected as f64 + unit(mix(step, 0))).floor() as u64;
+        let corner = DVec2::new(self.corner[0] as f64, self.corner[1] as f64) * s as f64;
+        for k in 1..=count {
+            let xy = corner
+                + DVec2::new(unit(mix(step, 2 * k)), unit(mix(step, 2 * k + 1))) * side as f64;
+            self.disturb(xy, 1.5 * s, RAIN_DEPTH);
+        }
+    }
+
     /// Push the surface down by `depth` at `xy`, in a smooth dent `radius`
-    /// across, and let it go: a dropped stone, a tap on the
+    /// across, and let it go: a dropped stone, a raindrop, a tap on the
     /// water.
     pub fn disturb(&mut self, xy: DVec2, radius: f32, depth: f32) {
         let r = radius.max(self.settings.cell_size);
@@ -325,6 +360,9 @@ impl RippleSim {
                 self.displace(start, d.radius, -1.0);
                 self.displace(end, d.radius, 1.0);
                 self.mark_track(end, d);
+            }
+            if self.rain > 0.0 {
+                self.rain_step(at);
             }
             self.advance(dynamics);
         }
@@ -502,6 +540,19 @@ impl RippleSim {
         self.field = Some(Arc::clone(&field));
         field
     }
+}
+
+/// A well-mixed 64-bit hash of `a` and `b` (SplitMix64's finaliser).
+fn mix(a: u64, b: u64) -> u64 {
+    let mut x = a.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ b.wrapping_add(0x6a09_e667_f3bc_c909);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// `x` as a number in [0, 1).
+fn unit(x: u64) -> f64 {
+    (x >> 11) as f64 / (1u64 << 53) as f64
 }
 
 /// A ripple field as it stood at one step: heights above the rest level and
@@ -783,6 +834,24 @@ mod tests {
             s.field().heights().to_vec()
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn rain_stirs_the_field_the_same_each_run() {
+        let run = |rain: f32| {
+            let mut s = sim();
+            s.set_rain(rain);
+            step_for(&mut s, 0.5, &[]);
+            s.field().heights().to_vec()
+        };
+        let still = run(0.0);
+        assert!(still.iter().all(|h| *h == 0.0));
+        let light = run(0.2);
+        let heavy = run(1.0);
+        assert_eq!(heavy, run(1.0));
+        let stirred = |f: &[f32]| f.iter().map(|h| h.abs()).sum::<f32>();
+        assert!(stirred(&light) > 0.0);
+        assert!(stirred(&heavy) > 2.0 * stirred(&light));
     }
 
     #[test]
