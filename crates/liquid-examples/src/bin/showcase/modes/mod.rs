@@ -10,6 +10,7 @@ mod floating;
 mod lake;
 mod look_ui;
 mod ocean;
+mod rain;
 mod ripples;
 mod wave_ui;
 
@@ -29,6 +30,7 @@ pub enum ModeId {
     Ripples,
     Floating,
     Ocean,
+    Rain,
 }
 
 impl ModeId {
@@ -37,6 +39,7 @@ impl ModeId {
         ModeId::Ripples,
         ModeId::Floating,
         ModeId::Ocean,
+        ModeId::Rain,
     ];
 
     pub fn label(self) -> &'static str {
@@ -45,6 +48,7 @@ impl ModeId {
             ModeId::Ripples => "2: Ripples",
             ModeId::Floating => "3: Floating",
             ModeId::Ocean => "4: Ocean",
+            ModeId::Rain => "5: Rain",
         }
     }
 
@@ -55,6 +59,7 @@ impl ModeId {
             ModeId::Ripples => "ripples",
             ModeId::Floating => "floating",
             ModeId::Ocean => "ocean",
+            ModeId::Rain => "rain",
         }
     }
 
@@ -62,7 +67,7 @@ impl ModeId {
     pub fn view(self) -> View {
         match self {
             ModeId::Lake => View::Home,
-            ModeId::Ripples | ModeId::Floating => View::Ripples,
+            ModeId::Ripples | ModeId::Floating | ModeId::Rain => View::Ripples,
             ModeId::Ocean => View::Ocean,
         }
     }
@@ -85,6 +90,7 @@ pub struct Modes {
     lake: lake::Lake,
     ripples: ripples::Ripples,
     floating: floating::Floating,
+    rain: rain::Rain,
     ocean: ocean::Ocean,
 }
 
@@ -109,6 +115,7 @@ impl Modes {
             lake: lake::Lake::default(),
             ripples: ripples::Ripples::build(instance, device, ship.as_ref()),
             floating: floating::Floating::build(instance, device, queue, ship.as_ref()),
+            rain: rain::Rain::default(),
             ocean: ocean::Ocean::build(instance, device, ship.as_ref()),
         }
     }
@@ -140,7 +147,7 @@ impl Modes {
     /// Advance `active` by one fixed step.
     pub fn step(&mut self, active: ModeId, _dt: f32) {
         match active {
-            ModeId::Lake | ModeId::Ripples | ModeId::Floating | ModeId::Ocean => {}
+            ModeId::Lake | ModeId::Ripples | ModeId::Floating | ModeId::Rain | ModeId::Ocean => {}
         }
     }
 
@@ -149,6 +156,7 @@ impl Modes {
             ModeId::Ripples => self.ripples.update(instance, time),
             ModeId::Floating => self.floating.update(instance, time),
             ModeId::Ocean => self.ocean.update(instance, time),
+            ModeId::Rain => self.rain.update(time),
             ModeId::Lake => {}
         }
     }
@@ -160,6 +168,7 @@ impl Modes {
             ModeId::Ripples => self.ripples.submit(frame, time),
             ModeId::Floating => self.floating.submit(frame, time),
             ModeId::Ocean => self.ocean.submit(frame, time),
+            ModeId::Rain => self.rain.submit(frame, time),
         }
         stage::underwater(frame);
     }
@@ -171,6 +180,7 @@ impl Modes {
             ModeId::Ripples => self.ripples.configure(key, value),
             ModeId::Floating => self.floating.configure(key, value),
             ModeId::Ocean => self.ocean.configure(key, value),
+            ModeId::Rain => self.rain.configure(key, value),
         }
     }
 
@@ -182,6 +192,7 @@ impl Modes {
             ModeId::Ripples => self.ripples.controls(ui, dev),
             ModeId::Floating => self.floating.controls(ui, dev),
             ModeId::Ocean => self.ocean.controls(ui, dev),
+            ModeId::Rain => self.rain.controls(ui, dev),
         }
     }
 }
