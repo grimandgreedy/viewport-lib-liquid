@@ -46,7 +46,7 @@ pub(crate) struct LiquidUniform {
     /// cells a side; no cells when the item has none.
     pub ripples: [f32; 4],
     /// Relief scale and strength; z is how much of a track shows as froth,
-    /// less the thicker the liquid.
+    /// less the thicker the liquid; w is the rain.
     pub relief: [f32; 4],
     /// A height field: world XY of its first cell's centre, cell size, and
     /// one when the item has one. An ocean: each cascade's tile size, and
@@ -145,7 +145,12 @@ pub(crate) fn pack(item: &LiquidItem, origin: DVec3) -> LiquidUniform {
         look.reflectance.clamp(0.0, 1.0),
     ];
     let thin = 1.0 - item.dynamics.viscosity.clamp(0.0, 1.0);
-    u.relief = [look.relief.scale, look.relief.strength, thin * thin, 0.0];
+    u.relief = [
+        look.relief.scale,
+        look.relief.strength,
+        thin * thin,
+        item.rain.clamp(0.0, 1.0),
+    ];
     match &item.surface {
         LiquidSurface::Field(field) => {
             let o = field.origin();

@@ -26,7 +26,8 @@
 //!
 //! Ripples and wakes come from a [`RippleSim`] the host keeps for a body and
 //! steps each frame with whatever is moving through the water; its field is
-//! drawn on the body's item and answers the same queries.
+//! drawn on the body's item and answers the same queries. Rain on a body is
+//! [`LiquidItem::with_rain`], with [`RippleSim::set_rain`] to stir its field.
 
 mod buoyancy;
 mod coast;

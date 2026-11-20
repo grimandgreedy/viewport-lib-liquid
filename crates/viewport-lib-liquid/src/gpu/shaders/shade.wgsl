@@ -308,10 +308,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         breaker_face = smoothstep(0.25, 1.0, length(breaking));
     }
     let relief = liquid_relief(in.world_xy, footprint);
+    let rain = liquid_rain(in.world_xy, t, footprint);
     // A film calms the finest ripples where it lies.
     let film = liquid_film(in.world_xy, t, footprint);
     detail = vec3<f32>(detail.xy * (1.0 - 0.75 * film.x), detail.z * (1.0 - film.x));
-    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + ripple.slope + shape_slope + relief.xy), surface);
+    var n = liquid_onto(liquid_wave_normal(s, detail.xy + bubble.xy + ripple.slope + shape_slope + relief.xy + rain.xy), surface);
     let to_eye = camera.eye_pos - in.world_rel;
     let v = normalize(to_eye);
     // Seen from below: the underside faces down. Which side the eye is on is
@@ -348,7 +349,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // turned away are hidden behind the ones in front, so what is seen of
     // the waves too fine to draw spreads the reflection less.
     let seen_lost = ocean.lost * clamp(4.0 * dot(surface, v), 0.0, 1.0);
-    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + seen_lost + detail.z + relief.z), 0.25), 1.0);
+    let roughness = min(pow(r * r * r * r + 2.0 * (s.lost + seen_lost + detail.z + relief.z + rain.z), 0.25), 1.0);
 
     let refraction = liquid.params.y;
     let shore_softness = liquid.params.z;
@@ -408,7 +409,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // What is not reflected is transmitted.
     let f0 = liquid.film.w;
     let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy) * 0.3 + ripple.slope + shape_slope), surface);
+    var n_scene = liquid_onto(liquid_wave_normal(s, (detail.xy + relief.xy + rain.xy) * 0.3 + ripple.slope + shape_slope), surface);
     if under {
         n_scene = -n_scene;
     }

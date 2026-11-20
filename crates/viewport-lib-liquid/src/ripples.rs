@@ -267,7 +267,8 @@ impl RippleSim {
     }
 
     /// Push the surface down by `depth` at `xy`, in a smooth dent `radius`
-    /// across, and let it go: a dropped stone, a tap on the water.
+    /// across, and let it go: a dropped stone, a tap on the
+    /// water.
     pub fn disturb(&mut self, xy: DVec2, radius: f32, depth: f32) {
         let r = radius.max(self.settings.cell_size);
         self.each_cell_near(xy, r, |sim, i, d| {

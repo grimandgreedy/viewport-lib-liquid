@@ -26,6 +26,12 @@ pub struct LiquidItem {
     /// Ripples and wakes over the surface, from the host's
     /// [`RippleSim`](crate::RippleSim) for this body.
     pub ripples: Option<Arc<RippleField>>,
+    /// How hard rain is falling on the surface, from 0 (none) to 1 (a
+    /// downpour): rings spread from where the drops land. They are drawn
+    /// only, so the queries answer for the surface without them; to have the
+    /// rain stir the ripple field as well, give it to the sim
+    /// ([`RippleSim::set_rain`](crate::RippleSim::set_rain)).
+    pub rain: f32,
     /// How much wind the surface is open to, scaling its drifting fine
     /// ripples: 1 for open water, 0 for a sheltered pond or a tank, which
     /// then lies still until something moves it.
@@ -48,6 +54,7 @@ impl LiquidItem {
             look: LiquidLook::default(),
             dynamics: Dynamics::default(),
             ripples: None,
+            rain: 0.0,
             wind: 1.0,
             time: 0.0,
             bed: None,
@@ -72,6 +79,11 @@ impl LiquidItem {
 
     pub fn with_ripples(mut self, field: Arc<RippleField>) -> Self {
         self.ripples = Some(field);
+        self
+    }
+
+    pub fn with_rain(mut self, rain: f32) -> Self {
+        self.rain = rain;
         self
     }
 

@@ -294,6 +294,62 @@ fn liquid_bubble(xy: vec2<f32>, t: f32) -> vec3<f32> {
     return vec3<f32>(d / max(dist, 1.0e-6) * bump, 0.0);
 }
 
+// Overlapping grids rain lands on; each cell takes a drop now and then.
+const LIQUID_RAIN_LAYERS: u32 = 4u;
+const LIQUID_RAIN_SPACING: f32 = 0.5;
+
+// Rain at world `xy`: rings spreading from where drops land, as a slope in
+// xy, and in z the slope variance of rings too fine for a pixel covering
+// `footprint`, which roughen the surface instead. Rings spread less far and
+// die sooner on a thick liquid.
+fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec3<f32> {
+    let rain = liquid.relief.w;
+    if rain <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let thin = sqrt(liquid.relief.z);
+    let reach = 0.05 + 0.1 * thin;
+    let life = 0.3 + 0.4 * thin;
+    let strength = 0.3 * (0.3 + 0.7 * thin);
+    let kept = liquid_detail_kept(0.04, footprint);
+    var out = vec3<f32>(0.0, 0.0, (1.0 - kept) * rain * strength * strength * 0.1);
+    if kept <= 0.0 {
+        return out;
+    }
+    for (var i = 0u; i < LIQUID_RAIN_LAYERS; i = i + 1u) {
+        let layer = f32(i);
+        let p = xy / LIQUID_RAIN_SPACING + vec2<f32>(0.37, 0.61) * layer;
+        let cell = vec2<i32>(floor(p));
+        let salt = vec2<i32>(i32(i) * 131 + 17, i32(i) * 71 + 5);
+        let timing = liquid_hash2(cell + salt);
+        let period = 0.6 + 0.6 * timing.x;
+        let cycles = t / period + timing.y;
+        let cycle = i32(floor(cycles));
+        let age = fract(cycles) * period;
+        if age >= life || liquid_hash2(cell + salt + vec2<i32>(cycle * 7, cycle * 13)).x >= rain {
+            continue;
+        }
+        // Kept inside its own cell, so no ring is cut off at a cell's edge.
+        let place = liquid_hash2(cell + salt + vec2<i32>(cycle * 5 + 3, cycle * 11 + 1));
+        let centre = vec2<f32>(cell) + 0.3 + 0.4 * place;
+        let d = (p - centre) * LIQUID_RAIN_SPACING;
+        let dist = length(d);
+        let a = age / life;
+        // A few crests spreading out, quickly at first, and broadening and
+        // fading as they go.
+        let radius = reach * pow(a, 0.6);
+        let width = 0.008 + 0.012 * a;
+        let x = (dist - radius) / width;
+        if abs(x) > 3.0 {
+            continue;
+        }
+        let fade = (1.0 - a) * (1.0 - a);
+        let slope = strength * fade * sin(2.5 * x) * exp(-0.5 * x * x);
+        out += vec3<f32>(d / max(dist, 1.0e-6) * slope * kept, 0.0);
+    }
+    return out;
+}
+
 // How long a pattern is carried along the flow before it is sent back to
 // where it started, in seconds. Longer carries it further before a reset but
 // stretches it more where the flow changes.

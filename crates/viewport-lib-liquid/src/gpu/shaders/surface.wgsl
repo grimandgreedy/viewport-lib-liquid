@@ -31,7 +31,8 @@ struct Liquid {
     // The ripple field: world XY of its first cell's centre, cell size and
     // cells a side; no cells when there is none.
     ripples: vec4<f32>,
-    // Relief scale and strength; z is how much of a track shows as froth.
+    // Relief scale and strength; z is how much of a track shows as froth;
+    // w is how hard it is raining, from 0 to 1.
     relief: vec4<f32>,
     // A height field: world XY of its first cell's centre, cell size, and
     // one when there is one. A sea: each cascade's tile size, and two.

@@ -299,7 +299,9 @@ fn a_frame_is_the_same_each_run() {
         .with_wave(Wave::new(Vec2::X, 3.0, 0.1, 1.0))
         .with_wave(Wave::new(Vec2::new(0.6, 0.8), 1.3, 0.03, 0.6));
     let patch = Patch::new(DVec2::ZERO, Vec2::splat(6.0)).with_cells(128);
-    let item = LiquidItem::new(patch.into(), waves).at_time(TIME);
+    let item = LiquidItem::new(patch.into(), waves)
+        .with_rain(0.5)
+        .at_time(TIME);
     let mut frames = Vec::new();
     for _ in 0..2 {
         let Some(mut scene) = Scene::new() else {
