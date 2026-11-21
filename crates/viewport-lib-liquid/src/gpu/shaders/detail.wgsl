@@ -299,23 +299,32 @@ const LIQUID_RAIN_LAYERS: u32 = 4u;
 const LIQUID_RAIN_SPACING: f32 = 0.5;
 
 // Rain at world `xy`: rings spreading from where drops land, as a slope in
-// xy, and in z the slope variance of rings too fine for a pixel covering
-// `footprint`, which roughen the surface instead. Rings spread less far and
-// die sooner on a thick liquid.
-fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec3<f32> {
+// xy; in z the slope variance of rain too fine for a pixel covering
+// `footprint`, which roughens the surface instead; and in w the bright
+// splash each drop throws up as it lands. Rings too fine for a pixel are
+// drawn broader and fainter rather than dropped, and the splashes are kept
+// a pixel or so across, so rain is still seen on the water far off. Rings
+// spread less far and die sooner on a thick liquid.
+fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec4<f32> {
     let rain = liquid.relief.w;
     if rain <= 0.0 {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
     let thin = sqrt(liquid.relief.z);
     let reach = 0.05 + 0.1 * thin;
     let life = 0.3 + 0.4 * thin;
     let strength = 0.3 * (0.3 + 0.7 * thin);
-    let kept = liquid_detail_kept(0.04, footprint);
-    var out = vec3<f32>(0.0, 0.0, (1.0 - kept) * rain * strength * strength * 0.1);
+    // Past a few pixels a drop, each drop is too small to draw, and the rain
+    // only roughens the surface as a whole.
+    let kept = liquid_detail_kept(1.2 * LIQUID_RAIN_SPACING, footprint);
+    let fine = 1.0 - liquid_detail_kept(0.04, footprint);
+    var out = vec4<f32>(0.0, 0.0, fine * rain * strength * strength * 0.1, 0.0);
     if kept <= 0.0 {
         return out;
     }
+    // How broad a crest is drawn, and the splash, at the least.
+    let blur = 0.8 * footprint;
+    let splash_size = max(0.012, 1.1 * footprint);
     for (var i = 0u; i < LIQUID_RAIN_LAYERS; i = i + 1u) {
         let layer = f32(i);
         let p = xy / LIQUID_RAIN_SPACING + vec2<f32>(0.37, 0.61) * layer;
@@ -335,18 +344,27 @@ fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec3<f32> {
         let d = (p - centre) * LIQUID_RAIN_SPACING;
         let dist = length(d);
         let a = age / life;
+        // The splash: bright for the first moment, and dimmer the more it
+        // is spread over to stay a pixel or so across.
+        let splashing = 1.0 - smoothstep(0.0, 0.1, age);
+        if splashing > 0.0 {
+            let spot = 1.0 - smoothstep(0.4 * splash_size, splash_size, dist);
+            out.w += spot * splashing * pow(0.012 / splash_size, 0.6) * kept;
+        }
         // A few crests spreading out, quickly at first, and broadening and
         // fading as they go.
         let radius = reach * pow(a, 0.6);
-        let width = 0.008 + 0.012 * a;
+        let sharp = 0.008 + 0.012 * a;
+        let width = max(sharp, blur);
         let x = (dist - radius) / width;
         if abs(x) > 3.0 {
             continue;
         }
-        let fade = (1.0 - a) * (1.0 - a);
+        let fade = (1.0 - a) * (1.0 - a) * pow(sharp / width, 0.35);
         let slope = strength * fade * sin(2.5 * x) * exp(-0.5 * x * x);
-        out += vec3<f32>(d / max(dist, 1.0e-6) * slope * kept, 0.0);
+        out += vec4<f32>(d / max(dist, 1.0e-6) * slope * kept, 0.0, 0.0);
     }
+    out.w = min(out.w, 1.0);
     return out;
 }
 

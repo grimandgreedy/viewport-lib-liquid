@@ -476,6 +476,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let speed = length(in.flow);
     let broken = smoothstep(0.6, 2.0, shear) * smoothstep(0.4 * rapids, rapids, speed);
     let white = select(0.0, max(smoothstep(rapids, 2.0 * rapids, speed), broken), rapids > 0.0);
+    // Rain throws up a bright splash where each drop lands.
+    if rain.w > 0.0 {
+        colour = mix(colour, liquid_matte(in.world_rel, surface, v, liquid.foam.rgb, 1.0), rain.w);
+    }
     var whitecap = smoothstep(0.12, 0.45, ocean.squeeze);
     // Along a sea's shore: waves breaking in white lines that run in over
     // the shallows, each trailing lace, and a foamy edge to the swash.
