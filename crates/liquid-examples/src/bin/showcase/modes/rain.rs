@@ -2,7 +2,7 @@
 //! small ring out over the surface; the largest also stir the lake's ripple
 //! field, so a downpour roughens the water as a whole. Far off, the rings are
 //! drawn broader and fainter and each drop's splash stays a bright speck, so
-//! the rain is still seen.
+//! the rain is still seen; further still, the water dulls and lightens.
 
 use std::sync::Arc;
 
@@ -87,7 +87,7 @@ impl Rain {
 
     pub fn controls(&mut self, ui: &mut egui::Ui, dev: bool) {
         ui.heading("Rain");
-        ui.label("Rain on the lake. Each drop sends a ring out over the surface, and the largest stir the lake's ripples. Far off the rings soften and the splashes stay as bright specks.");
+        ui.label("Rain on the lake. Each drop sends a ring out over the surface, and the largest stir the lake's ripples. Far off the rings soften and the splashes stay as bright specks; further still the water dulls and lightens.");
         ui.separator();
         ui.add(egui::Slider::new(&mut self.rain, 0.0..=1.0).text("rain"));
         ui.checkbox(&mut self.stirs, "Stirs the ripples");

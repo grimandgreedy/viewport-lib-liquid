@@ -315,10 +315,10 @@ fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec4<f32> {
     let life = 0.3 + 0.4 * thin;
     let strength = 0.3 * (0.3 + 0.7 * thin);
     // Past a few pixels a drop, each drop is too small to draw, and the rain
-    // only roughens the surface as a whole.
+    // only roughens and lightens the surface as a whole.
     let kept = liquid_detail_kept(1.2 * LIQUID_RAIN_SPACING, footprint);
     let fine = 1.0 - liquid_detail_kept(0.04, footprint);
-    var out = vec4<f32>(0.0, 0.0, fine * rain * strength * strength * 0.1, 0.0);
+    var out = vec4<f32>(0.0, 0.0, fine * rain * strength * strength * 0.1, (1.0 - kept) * rain * 0.06);
     if kept <= 0.0 {
         return out;
     }
