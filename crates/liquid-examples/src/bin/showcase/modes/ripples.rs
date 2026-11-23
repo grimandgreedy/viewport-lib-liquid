@@ -41,6 +41,9 @@ pub struct Ripples {
     pub ball: bool,
     pub boat: Boat,
     pub drops: bool,
+    /// Scale on the kind's fine ripples: a still day shows the sim's
+    /// ripples best.
+    pub breeze: f32,
     ball_node: NodeId,
     /// The time the last frame stepped to, for spotting drops between frames.
     last_time: f32,
@@ -82,6 +85,7 @@ impl Ripples {
             ball: true,
             boat: Boat::build(instance, ship),
             drops: true,
+            breeze: 0.3,
             ball_node,
             last_time: 0.0,
         }
@@ -164,8 +168,7 @@ impl Ripples {
         let mut item = LiquidItem::new(patch.into(), self.set.clone())
             .with_kind(self.kind)
             .at_time(time);
-        // A still day shows the sim's ripples best.
-        item.look.detail.strength *= 0.3;
+        item.look.detail.strength *= self.breeze;
         if let Some(field) = &self.field {
             item = item.with_ripples(Arc::clone(field));
         }
@@ -197,6 +200,7 @@ impl Ripples {
             ("boat", v) => self.boat.on = on(v)?,
             ("drops", v) => self.drops = on(v)?,
             ("boat_speed", v) => self.boat.speed = look_ui::number(key, v)?,
+            ("breeze", v) => self.breeze = look_ui::number(key, v)?,
             ("preset", "still") => self.set = wave_ui::still(),
             ("preset", "calm") => self.set = wave_ui::calm(),
             ("preset", "choppy") => self.set = wave_ui::choppy(),
@@ -218,6 +222,7 @@ impl Ripples {
         ui.checkbox(&mut self.boat.on, "Boat");
         ui.add(egui::Slider::new(&mut self.boat.speed, 0.5..=5.0).text("boat m/s"));
         ui.checkbox(&mut self.drops, "Stones dropping");
+        ui.add(egui::Slider::new(&mut self.breeze, 0.0..=1.0).text("breeze"));
         if ui.button("Still the water").clicked() {
             self.sim.reset();
         }

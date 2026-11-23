@@ -27,6 +27,8 @@ pub struct Rain {
     pub rain: f32,
     /// Whether the rain stirs the ripple field as well as drawing rings.
     pub stirs: bool,
+    /// Scale on the kind's fine ripples.
+    pub breeze: f32,
     last_time: f32,
 }
 
@@ -39,6 +41,7 @@ impl Default for Rain {
             set: wave_ui::still(),
             rain: 0.6,
             stirs: true,
+            breeze: 0.3,
             last_time: 0.0,
         }
     }
@@ -61,8 +64,7 @@ impl Rain {
             .with_kind(self.kind)
             .with_rain(self.rain)
             .at_time(time);
-        // A still day, so the rings show.
-        item.look.detail.strength *= 0.3;
+        item.look.detail.strength *= self.breeze;
         if let Some(field) = &self.field {
             item = item.with_ripples(Arc::clone(field));
         }
@@ -74,6 +76,7 @@ impl Rain {
             ("rain", v) => self.rain = look_ui::number(key, v)?.clamp(0.0, 1.0),
             ("stirs", "on") => self.stirs = true,
             ("stirs", "off") => self.stirs = false,
+            ("breeze", v) => self.breeze = look_ui::number(key, v)?,
             ("preset", "still") => self.set = wave_ui::still(),
             ("preset", "calm") => self.set = wave_ui::calm(),
             ("preset", "choppy") => self.set = wave_ui::choppy(),
@@ -91,6 +94,7 @@ impl Rain {
         ui.separator();
         ui.add(egui::Slider::new(&mut self.rain, 0.0..=1.0).text("rain"));
         ui.checkbox(&mut self.stirs, "Stirs the ripples");
+        ui.add(egui::Slider::new(&mut self.breeze, 0.0..=1.0).text("breeze"));
         if ui.button("Still the water").clicked() {
             self.sim.reset();
         }
