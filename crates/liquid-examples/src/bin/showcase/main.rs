@@ -5,7 +5,8 @@
 //! cargo run --release -p liquid-examples --bin showcase -- --dump lake
 //! ```
 //!
-//! Navigation: left or middle drag orbits, right drag pans, scroll zooms.
+//! Navigation: click the view to capture the mouse, then move it to look
+//! around; Escape lets it go. W, A, S and D move, E and Q go up and down.
 
 mod app;
 mod clock;

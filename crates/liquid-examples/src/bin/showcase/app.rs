@@ -56,6 +56,7 @@ pub fn run() -> eframe::Result {
                 modes,
                 mode,
                 dev: false,
+                captured: false,
                 clock: Clock::default(),
                 target: None,
             };
@@ -71,8 +72,9 @@ struct Target {
 }
 
 /// The first-person camera: where the eye is, which way it looks, and how fast
-/// it moves. Drag to look; W, A, S and D move across the ground, E and Q up
-/// and down, Shift moves faster and the wheel sets the speed.
+/// it moves. With the mouse captured, moving it looks around; W, A, S and D
+/// move across the ground, E and Q up and down, Shift moves faster and the
+/// wheel sets the speed.
 struct Walker {
     look: FirstPersonCameraController,
     eye: DVec3,
@@ -92,6 +94,9 @@ impl Default for Walker {
 
 /// The side panel's starting width, in points. It can be dragged wider.
 const SIDEBAR_WIDTH: f32 = 260.0;
+
+/// Radians of turn per unit of raw mouse motion while the mouse is captured.
+const MOUSE_LOOK: f32 = 0.0025;
 
 /// The eye stays at least this far above the ground.
 const EYE_CLEARANCE: f64 = 0.3;
@@ -130,6 +135,9 @@ struct App {
     mode: ModeId,
     /// Show every editor in the side panel, not just each mode's own controls.
     dev: bool,
+    /// The viewport holds the mouse: the cursor is hidden and locked, and its
+    /// motion turns the camera. A click captures it and Escape lets it go.
+    captured: bool,
     clock: Clock,
     target: Option<Target>,
 }
@@ -141,6 +149,20 @@ impl App {
         self.walker.eye = camera.eye();
         self.walker.look.sync_from_camera(&camera);
         *self.instance.camera_mut() = camera;
+    }
+
+    fn set_captured(&mut self, ctx: &egui::Context, captured: bool) {
+        if captured == self.captured {
+            return;
+        }
+        self.captured = captured;
+        let grab = if captured {
+            egui::CursorGrab::Locked
+        } else {
+            egui::CursorGrab::None
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!captured));
     }
 
     /// Make `mode` the active mode. The camera moves only when the new mode
@@ -175,6 +197,15 @@ impl eframe::App for App {
         });
         if step != 0 {
             self.switch_to(self.mode.cycled(step));
+        }
+
+        // Escape lets the mouse go, and so does the window losing focus.
+        let release = ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+                || i.viewport().focused == Some(false)
+        });
+        if release {
+            self.set_captured(ctx, false);
         }
 
         egui::TopBottomPanel::top("modes").show(ctx, |ui| {
@@ -247,7 +278,7 @@ impl eframe::App for App {
                     (self.clock.time / STEP).round() as u64
                 ));
                 ui.weak(format!(
-                    "Drag to look. WASD move, E/Q up/down, Shift faster, wheel sets speed ({:.1} m/s).",
+                    "Click the view to capture the mouse and look around, Esc to let go. WASD move, E/Q up/down, Shift faster, wheel sets speed ({:.1} m/s). While captured, a click acts at the crosshair.",
                     self.walker.speed
                 ));
                 ui.separator();
@@ -306,7 +337,21 @@ impl eframe::App for App {
 
                 self.instance.frame_data_mut().time =
                     Some(FrameTime::fixed(self.clock.time as f64));
-                let input = self.instance.resolve().clone();
+                let mut input = self.instance.resolve().clone();
+                // Looking is mouselook only: drags and trackpad gestures do
+                // not turn the camera.
+                input.navigation.orbit = glam::Vec2::ZERO;
+                if self.captured {
+                    let motion = ui.input(|i| {
+                        i.events.iter().fold(egui::Vec2::ZERO, |sum, e| match e {
+                            egui::Event::MouseMoved(delta) => sum + *delta,
+                            _ => sum,
+                        })
+                    });
+                    self.walker
+                        .look
+                        .turn_by(motion.x * MOUSE_LOOK, -motion.y * MOUSE_LOOK);
+                }
                 self.walker.step(&input, wall_dt);
                 let eye = self.walker.eye;
                 self.walker
@@ -325,24 +370,76 @@ impl eframe::App for App {
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                     egui::Color32::WHITE,
                 );
-                // A click (not a drag to look) is passed to the mode as a ray.
-                if response.clicked()
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
-                    let ndc = glam::Vec2::new(
-                        (pos.x - rect.left()) / rect.width() * 2.0 - 1.0,
-                        1.0 - (pos.y - rect.top()) / rect.height() * 2.0,
-                    );
-                    let (origin, dir) = self.instance.camera().screen_ray(ndc);
-                    self.modes.click(self.mode, &mut self.instance, origin, dir);
+                // The first click captures the mouse. Once captured, a click
+                // is passed to the mode as a ray through the crosshair.
+                if response.clicked() {
+                    if self.captured {
+                        let (origin, dir) = self.instance.camera().screen_ray(glam::Vec2::ZERO);
+                        self.modes.click(self.mode, &mut self.instance, origin, dir);
+                    } else {
+                        self.set_captured(ui.ctx(), true);
+                    }
                 }
-                if response.dragged() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                } else if response.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                if self.captured {
+                    paint_captured(ui.painter(), rect);
                 }
             });
 
         ctx.request_repaint();
     }
+}
+
+/// The crosshair in the middle of the view, and a badge in its top right corner
+/// saying the mouse is captured.
+fn paint_captured(painter: &egui::Painter, rect: egui::Rect) {
+    let white = egui::Color32::from_white_alpha(220);
+    let shade = egui::Color32::from_black_alpha(140);
+    let c = rect.center();
+    for (a, b) in [
+        (egui::vec2(-7.0, 0.0), egui::vec2(-2.5, 0.0)),
+        (egui::vec2(2.5, 0.0), egui::vec2(7.0, 0.0)),
+        (egui::vec2(0.0, -7.0), egui::vec2(0.0, -2.5)),
+        (egui::vec2(0.0, 2.5), egui::vec2(0.0, 7.0)),
+    ] {
+        painter.line_segment([c + a, c + b], egui::Stroke::new(3.0_f32, shade));
+        painter.line_segment([c + a, c + b], egui::Stroke::new(1.5_f32, white));
+    }
+
+    let font = egui::FontId::proportional(12.0);
+    let text = "Mouse captured: Esc to release";
+    let galley = painter.layout_no_wrap(text.to_owned(), font, white);
+    let pad = 8.0;
+    let mouse = egui::vec2(10.0, 15.0);
+    let size = egui::vec2(
+        galley.size().x + mouse.x + 3.0 * pad,
+        mouse.y.max(galley.size().y) + 2.0 * pad,
+    );
+    let badge = egui::Rect::from_min_size(
+        egui::pos2(rect.right() - size.x - 10.0, rect.top() + 10.0),
+        size,
+    );
+    painter.rect_filled(badge, 6.0, shade);
+    // A mouse: a rounded body with a line down the middle for the buttons.
+    let body = egui::Rect::from_min_size(
+        egui::pos2(badge.left() + pad, badge.center().y - mouse.y / 2.0),
+        mouse,
+    );
+    painter.rect_stroke(
+        body,
+        5.0,
+        egui::Stroke::new(1.5_f32, white),
+        egui::StrokeKind::Inside,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(body.center().x, body.top() + 1.5),
+            egui::pos2(body.center().x, body.top() + 6.0),
+        ],
+        egui::Stroke::new(1.5_f32, white),
+    );
+    painter.galley(
+        egui::pos2(body.right() + pad, badge.center().y - galley.size().y / 2.0),
+        galley,
+        white,
+    );
 }
