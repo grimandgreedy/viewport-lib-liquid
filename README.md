@@ -14,7 +14,7 @@ frame.scene.items_mut::<LiquidItem>().push(item);
 - Surfaces: a `Patch` (a lake or pool, moved by its waves), a `HeightField` the host writes (a tide, a solver's output), or the open sea from an `Ocean`: a wind-driven spectrum worked out by FFT in three cascades, drawn on rings about the eye out to the horizon, with crests pulled sharp and whitecaps where they break. Given the ground under it (`LiquidItem::with_bed`), a sea's waves break as they come into the shallows, in sections with white water on their faces, and run up the beach as a thin swash that drains back.
 - The look of the liquid, as parameters (`LiquidLook`) and how it moves (`Dynamics`). The scene behind is seen through the surface, bent and fading with depth; the scene and the sky are reflected in it; it meets the shore with foam and a soft edge; fast water turns white. Seen from under it, the sky shows only through Snell's window, and past it the surface mirrors what is under the water.
 - Sheltered water lies still: `LiquidItem::with_wind(0.0)` stops the drifting ripples.
-- Ripples and wakes from a `RippleSim` the host steps with whatever moves through the water.
+- Ripples and wakes from a `RippleSim` the host steps with whatever moves through the water, and rain landing on the surface.
 - Queries on the CPU against the drawn surface: `surface_at`, `depth_at`, `flow_at`, and `push_on` for the force and turn the liquid puts on a floating `Hull`.
 
 Surfaces draw on the HDR path and on the LDR path. On the LDR path they draw after the see-through content, so see-through items in front of a surface are drawn over. A multisampled scene is not supported, and is reported.
@@ -41,6 +41,6 @@ The GPU tests draw on a real device and skip when there is none.
 
 Features: `gpu` (the item type and its shaders, on by default; off, the crate holds only the data types and the CPU queries), and `wgpu27` or `wgpu30` (match viewport-lib's).
 
-The showcase has a mode per feature: lake, ripples, floating and ocean. `cargo run --release -p liquid-examples --bin showcase -- --dump lake` saves a mode's frames as PNG files instead of opening a window; `--help` lists the options, the views and the modes.
+The showcase has a mode per feature: lake, ripples, floating, ocean and rain. `cargo run --release -p liquid-examples --bin showcase -- --dump lake` saves a mode's frames as PNG files instead of opening a window; `--help` lists the options, the views and the modes.
 
 The workspace reaches viewport-lib by path, from `../../viewport-lib`.
