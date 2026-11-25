@@ -311,8 +311,8 @@ fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let thin = sqrt(liquid.relief.z);
-    let reach = 0.05 + 0.1 * thin;
-    let life = 0.3 + 0.4 * thin;
+    let reach = 0.04 + 0.11 * thin;
+    let life = 0.25 + 0.45 * thin;
     let strength = 0.3 * (0.3 + 0.7 * thin);
     // Past a few pixels a drop, each drop is too small to draw, and the rain
     // only roughens and lightens the surface as a whole.
@@ -346,7 +346,7 @@ fn liquid_rain(xy: vec2<f32>, t: f32, footprint: f32) -> vec4<f32> {
         let a = age / life;
         // The splash: bright for the first moment, and dimmer the more it
         // is spread over to stay a pixel or so across.
-        let splashing = 1.0 - smoothstep(0.0, 0.1, age);
+        let splashing = 1.0 - smoothstep(0.0, 0.12, age);
         if splashing > 0.0 {
             let spot = 1.0 - smoothstep(0.4 * splash_size, splash_size, dist);
             out.w += spot * splashing * pow(0.012 / splash_size, 0.6) * kept;
