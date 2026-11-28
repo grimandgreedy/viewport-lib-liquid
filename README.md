@@ -1,6 +1,6 @@
 # viewport-lib-liquid
 
-Bodies of liquid for [viewport-lib](https://github.com/grimandgreedy/viewport-lib), built as an `ItemTypePlugin` drawn as a surface over a volume.
+Bodies of water/liquid for [viewport-lib](https://github.com/grimandgreedy/viewport-lib): built as an `ItemTypePlugin`, drawn as a surface over a volume.
 
 https://github.com/user-attachments/assets/9830f523-e781-44ff-aaef-cddaf12c2833
 
@@ -51,7 +51,7 @@ The item answers on the CPU for the surface it draws, waves and ripples included
 > [!NOTE]
 > This is not a fluid solver. The waves, ripples and surf are effects built to look right, and they do most of the time. For a real simulation, run a solver and pass its output in as a `HeightField`.
 
-## Building
+## Examples
 
 ```bash
 cargo run --release -p liquid-examples --bin minimal
