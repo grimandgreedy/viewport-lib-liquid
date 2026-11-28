@@ -1,6 +1,6 @@
 # viewport-lib-liquid
 
-Bodies of water/liquid for [viewport-lib](https://github.com/grimandgreedy/viewport-lib): built as an `ItemTypePlugin`, drawn as a surface over a volume.
+Lakes, oceans, wakes and rain for [viewport-lib](https://github.com/grimandgreedy/viewport-lib).
 
 https://github.com/user-attachments/assets/9830f523-e781-44ff-aaef-cddaf12c2833
 
