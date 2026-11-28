@@ -118,6 +118,8 @@ impl<'a> DumpScene<'a> {
         instance.set_pixels_per_point(1.0);
         instance.frame_data_mut().time = Some(FrameTime::fixed(time as f64));
         instance.frame(ctx);
+        // Saved frames show the scene only, with no axes in the corner.
+        instance.frame_data_mut().viewport.show_axes_indicator = false;
         if submit {
             self.modes.submit(mode, instance.frame_data_mut(), time);
         }
