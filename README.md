@@ -58,6 +58,12 @@ cargo run --release -p liquid-examples --bin minimal
 cargo run --release -p liquid-examples --bin showcase
 ```
 
+## Versions
+
+| viewport-lib-liquid | viewport-lib |
+| --- | --- |
+| 0.1.0 | 0.24 |
+
 ## Licence
 
 viewport-lib-liquid is licensed under the GNU General Public License v3.0; see [LICENSE](LICENSE). A commercial licence is available through [viewport-lib](https://github.com/grimandgreedy/viewport-lib#licence).

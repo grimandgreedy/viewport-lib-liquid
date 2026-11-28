@@ -15,7 +15,7 @@ viewport-lib = { workspace = true, features = ["wgpu27", "egui-adapter"] }
 glam.workspace = true
 eframe = { version = "=0.33.3", default-features = false, features = ["wgpu", "default_fonts", "x11", "wayland"] }
 # The haze under the showcase's lake.
-viewport-lib-plugins = { path = "../../../../viewport-lib/crates/viewport-lib-plugins" }
+viewport-lib-plugins = "0.2"
 # The showcase's models, ground textures and sky in assets/, from glTF, JPEG, PNG and HDR files.
 viewport-lib-io = { version = "0.10", default-features = false, features = ["gltf", "jpeg", "png", "hdr"] }
 # A device for the showcase's frame dump, which runs without a window.

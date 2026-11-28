@@ -5,8 +5,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-# Reaches viewport-lib and its extensions by path.
-publish = false
+readme = "../../README.md"
+repository = "https://github.com/grimandgreedy/viewport-lib-liquid"
+homepage = "https://github.com/grimandgreedy/viewport-lib-liquid"
+documentation = "https://docs.rs/viewport-lib-liquid"
+keywords = ["water", "ocean", "liquid", "viewport-lib", "3d"]
+categories = ["graphics", "rendering", "game-development"]
+publish = true
 
 [dependencies]
 viewport-lib-types.workspace = true
