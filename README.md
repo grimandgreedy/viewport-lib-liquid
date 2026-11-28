@@ -2,6 +2,9 @@
 
 Bodies of liquid for [viewport-lib](https://github.com/grimandgreedy/viewport-lib), built as an `ItemTypePlugin`: lakes, pools, oceans, drawn as a surface over a volume that the host can query.
 
+https://github.com/user-attachments/assets/9830f523-e781-44ff-aaef-cddaf12c2833
+
+
 ```rust
 instance.install_plugin(Liquid, &device, &queue)?;
 // Each frame:
