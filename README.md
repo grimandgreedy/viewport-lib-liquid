@@ -1,9 +1,10 @@
 # viewport-lib-liquid
 
-Bodies of liquid for [viewport-lib](https://github.com/grimandgreedy/viewport-lib), built as an `ItemTypePlugin`: lakes, pools, oceans, drawn as a surface over a volume that the host can query.
+Bodies of liquid for [viewport-lib](https://github.com/grimandgreedy/viewport-lib), built as an `ItemTypePlugin` drawn as a surface over a volume.
 
 https://github.com/user-attachments/assets/9830f523-e781-44ff-aaef-cddaf12c2833
 
+## Get started
 
 ```rust
 instance.install_plugin(Liquid, &device, &queue)?;
@@ -12,26 +13,43 @@ let item = LiquidItem::patch(centre, half_extent, waves).at_time(t);
 frame.scene.items_mut::<LiquidItem>().push(item);
 ```
 
-## What it draws
+## Overview
 
-- **Lakes and pools**: a `Patch` moved by travelling waves, with fine ripples and sharp crests.
-- **The open sea**: an FFT `Ocean` out to the horizon with whitecaps. Given the ground under it (`with_bed`), its waves break in the shallows and wash up the beach.
-- **Host-written surfaces**: a `HeightField`, for a tide or a solver's output.
-- **Ripples and wakes**: a `RippleSim` stepped with whatever moves through the water.
-- **Rain**: a ring for each drop that lands.
-- **The look**: refraction and absorption with depth, scene and sky reflections, shore foam, white water, and Snell's window from below.
+Install the `Liquid` plugin on setup. Submit a `LiquidItem` for every body of liquid each frame.
 
-It draws on the HDR and LDR paths. Multisampled scenes are not supported.
+A `LiquidItem` holds:
 
-## Floating things
+- **A surface** (`LiquidSurface`), which says where the liquid is:
+  - `Patch`: a rectangle, for a lake or a pool.
+  - `Ocean`: the open sea out to the horizon, worked out each frame by an FFT.
+  - `Field`: a `HeightField` the host writes, for a tide or a solver's output.
+- **Waves** (`WaveSet`) that move the surface about its rest level.
+- **A look** (`LiquidLook`): refraction, absorption with depth, scene and sky reflections, foam at the shore and white water.
+- Optionally, **ripples and wakes** from a `RippleSim`, and **rain**, which leaves a ring where each drop lands.
 
-`surface_at`, `depth_at`, `flow_at` and `push_on` answer on the CPU for the same surface that is drawn, so a floating `Hull` is pushed by the waves on screen.
+### Ripples and wakes
 
-## What it does not do
+A `RippleSim` holds the ripples over a square of water that follows a point the host picks, such as the camera. Each frame the host steps it to the scene time with whatever is moving through the water, each as a `Disturber`: a ball with a position, a radius and a velocity. Where they go the sim pushes the water aside, so a bobbing ball sends out rings and a moving one leaves a wake, and it marks a track behind them that draws as a fading trail of foam. A boat is a few disturbers in a row along its hull.
 
-- Simulate fluids: real solvers are more in, and their output comes in as a height field.
-- Apply physics forces: the host or its physics engine does.
-- The haze and tint of the water around an eye under the surface, which is a scatter volume's job: this already exists as a viewport-lib plugin and just needs tuning for this.
+```rust
+// Each frame:
+sim.step_to(t, &Dynamics::WATER, &boat_disturbers);
+let lake = LiquidItem::patch(centre, half_extent, waves)
+    .with_ripples(sim.field())
+    .at_time(t);
+```
+
+### Queries
+
+The item answers on the CPU for the surface it draws, waves and ripples included, at the item's time:
+
+- `surface_at(xy)`: the height and normal of the surface.
+- `depth_at(point)`: how far a point is below the surface, negative above it.
+- `flow_at(xy)`: the velocity the liquid flows with.
+- `push_on(hull, body)`: the force and turn the liquid puts on a floating `Hull` moving as `body`. Apply it in the host's physics and the body rides the waves on screen.
+
+> [!NOTE]
+> This is not a fluid solver. The waves, ripples and surf are effects built to look right, and they do most of the time. For a real simulation, run a solver and pass its output in as a `HeightField`.
 
 ## Building
 
