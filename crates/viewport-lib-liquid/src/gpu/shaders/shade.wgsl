@@ -298,9 +298,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         // The breaking waves' own slope; the sea's shrinks in the shallows.
         let bed = liquid_bed(in.world_xy);
         // Past the swash's reach the ground is dry: cut here rather than at
-        // the mesh's corners, so its edge is as smooth as the ground.
+        // the mesh's corners, so its edge is as smooth as the ground. The
+        // scene behind is written rather than the pixel discarded, which on
+        // Metal can leave it black.
         if bed.y > 0.5 && liquid.coast.z + liquid_swash(in.world_xy, t) < bed.z {
-            discard;
+            return vec4<f32>(scene_colour_at(pixel), 1.0);
         }
         let keep = select(1.0, liquid_shoaling(liquid.coast.z - bed.x), bed.y > 0.5);
         let breaking = liquid_breaker_slope(in.world_xy, t);
